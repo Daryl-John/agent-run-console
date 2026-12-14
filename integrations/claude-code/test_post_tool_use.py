@@ -16,6 +16,12 @@ import tempfile
 import threading
 import unittest
 
+GHP = "gh" + "p_" + "x" * 36
+AWS = "AK" + "IA" + "X" * 16
+PEM_BEGIN = "-----BEGIN " + "RSA PRIVATE KEY-----"
+PEM_END = "-----END " + "RSA PRIVATE KEY-----"
+FAKE_SECRETS = [GHP, AWS, "hunter2", "s3cr3tvalue", "Zm9vYmFy", "PEMBODY"]
+
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "post_tool_use.py")
 
 
@@ -103,6 +109,65 @@ class HookTest(unittest.TestCase):
         self.stub.requests.clear()
         self.assert_silent(self.run_hook(self.event(), CONSOLE_LOG_IO="1"))
         self.assertEqual(set(self.stub.requests[0][2]), {"kind", "name", "latency_ms", "input", "output"})
+
+    def secret_event(self) -> str:
+        return json.dumps({
+            "session_id": "s1", "tool_name": "Bash",
+            "tool_input": {"command": f'export DB_PASSWORD=hunter2 && curl -H "Authorization: Bearer Zm9vYmFy" -d "x={GHP}"'},
+            "tool_response": f"API_TOKEN=s3cr3tvalue\n{AWS}\n{PEM_BEGIN}\nPEMBODY\n{PEM_END}\n"})
+
+    def test_log_io_redacts(self) -> None:
+        self.assert_silent(self.run_hook(self.secret_event(), CONSOLE_LOG_IO="1"))
+        sent = json.dumps(self.stub.requests)
+        for secret in FAKE_SECRETS:
+            self.assertNotIn(secret, sent)
+        self.assertIn("[REDACTED]", sent)
+        step = self.stub.requests[1][2]
+        self.assertIn("DB_PASSWORD=[REDACTED]", step["input"]["command"])
+        self.assertIn("[REDACTED PRIVATE KEY]", step["output"])
+
+    def test_log_io_off_sends_no_io_or_secrets(self) -> None:
+        for value in ["", "0", "true"]:
+            self.stub.requests.clear()
+            self.assert_silent(self.run_hook(self.secret_event(), CONSOLE_LOG_IO=value))
+            self.assertEqual(self.stub.requests[-1][2], {"kind": "tool", "name": "Bash", "latency_ms": 0})
+            sent = json.dumps(self.stub.requests)
+            for secret in FAKE_SECRETS:
+                self.assertNotIn(secret, sent)
+
+    def test_log_io_env_file_read(self) -> None:
+        event = json.dumps({"session_id": "s1", "tool_name": "Read",
+                            "tool_input": {"file_path": "/repo/.env"},
+                            "tool_response": {"file": {"filePath": "/repo/.env", "content": "PLAIN=hunter2"}}})
+        self.assert_silent(self.run_hook(event, CONSOLE_LOG_IO="1"))
+        step = self.stub.requests[1][2]
+        self.assertEqual(step["input"], {"file_path": "/repo/.env"})
+        self.assertEqual(step["output"]["file"]["content"], "[REDACTED .env content]")
+        self.assertNotIn("hunter2", json.dumps(self.stub.requests))
+
+    def test_log_io_large_response_truncated(self) -> None:
+        event = json.dumps({"session_id": "s1", "tool_name": "Bash",
+                            "tool_input": {"command": "cat big"}, "tool_response": "a" * 200_000})
+        self.assert_silent(self.run_hook(event, CONSOLE_LOG_IO="1"))
+        out = self.stub.requests[1][2]["output"]
+        self.assertIsInstance(out, str)
+        # the string is pre-capped to 65536 characters before redaction, so the JSON is 65538 long
+        marker = "\n[truncated: 65538 chars, showing first 8192]"
+        self.assertTrue(out.endswith(marker))
+        self.assertEqual(len(out), 8192 + len(marker))
+
+    def test_log_io_bad_stdin_and_unreachable(self) -> None:
+        for stdin in ["not json", "", "[]", "null"]:
+            self.assert_silent(self.run_hook(stdin, CONSOLE_LOG_IO="1"))
+        self.assertEqual(self.stub.requests, [])
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        self.assert_silent(self.run_hook(self.secret_event(), url=f"http://127.0.0.1:{port}", CONSOLE_LOG_IO="1"))
+
+    def test_log_io_odd_shapes_exit_zero(self) -> None:
+        for event in [{"session_id": "s1"}, {"session_id": "s1", "tool_input": [1, {"a": None}], "tool_response": 5}]:
+            self.assert_silent(self.run_hook(json.dumps(event), CONSOLE_LOG_IO="1"))
 
     def test_bad_stdin(self) -> None:
         for stdin in ["not json", "", "[]", "42", "null"]:
