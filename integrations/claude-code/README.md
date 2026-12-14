@@ -89,7 +89,7 @@ The prompt goes through the same `redact.py` redaction and the same 8192-charact
 - Pasted file contents such as `credentials.json` or `.env` text with no secret-looking key names. The env-file rule only applies to a tool's `file_path`, never to a prompt.
 - Pasted JSON with secret keys, encoded secrets and secrets split across lines.
 
-In the console the prompt is a `model` step named `user_prompt` with 0 tokens and 0.0 s latency, shown with the model icon. It is not a model call. It adds 1 to the Steps card and nothing to Tokens or Duration.
+In the console the prompt is a `model` step named `user_prompt` with 0 tokens and 0.0 s latency, shown as a "Prompt" row, not with the model icon. It is not a model call. The Steps card counts it and notes how many prompts there are, and it adds nothing to Tokens or Duration.
 
 ### Reliability
 

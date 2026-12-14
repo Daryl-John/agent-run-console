@@ -97,6 +97,7 @@ export default function RunDetail() {
 
   const selected = steps.find((s) => s.seq === selectedSeq);
   let offset = 0;
+  const promptCount = steps.filter(isPrompt).length;
 
   return (
     <div className="split">
@@ -147,7 +148,11 @@ export default function RunDetail() {
               <Card label="Eval" value={evalResult} error={evalResult === "fail"} />
               <Card label="Duration" value={`${(totals.ms / 1000).toFixed(1)} s`} />
               <Card label="Tokens" value={totals.tokens.toLocaleString()} />
-              <Card label="Steps" value={String(steps.length)} />
+              <Card
+                label="Steps"
+                value={String(steps.length)}
+                note={promptCount > 0 ? `${promptCount} ${promptCount === 1 ? "prompt" : "prompts"}` : undefined}
+              />
               <Card label="Errors" value={String(totals.errors)} />
             </div>
             <div className="panel">
@@ -163,12 +168,16 @@ export default function RunDetail() {
                     className={`step ${s.error ? "err" : ""} ${s.seq === selectedSeq ? "selected" : ""}`}
                     onClick={() => setSelectedSeq(s.seq)}
                   >
-                    <span>{s.kind === "model" ? "■" : "▲"}</span>
-                    <span className={s.kind === "tool" ? "mono" : ""}>{s.name}</span>
+                    {isPrompt(s) ? (
+                      <span aria-hidden="true">»</span>
+                    ) : (
+                      <span>{s.kind === "model" ? "■" : "▲"}</span>
+                    )}
+                    <span className={s.kind === "tool" ? "mono" : ""}>{isPrompt(s) ? "Prompt" : s.name}</span>
                     <span className="track">
                       <span className="bar" style={{ marginLeft: `${left}%`, width: `${width}%` }} />
                     </span>
-                    <span className="muted right">{(s.latency_ms / 1000).toFixed(1)} s</span>
+                    <span className="muted right">{isPrompt(s) ? "—" : `${(s.latency_ms / 1000).toFixed(1)} s`}</span>
                   </button>
                 );
               })}
@@ -176,7 +185,7 @@ export default function RunDetail() {
             {selected && (
               <div className="panel">
                 <h2>
-                  Step {selected.seq}: {selected.name}
+                  Step {selected.seq}: {isPrompt(selected) ? "Prompt (user_prompt)" : selected.name}
                 </h2>
                 {selected.error && <p className="error">{selected.error}</p>}
                 <div className="cols">
@@ -192,20 +201,51 @@ export default function RunDetail() {
   );
 }
 
-function Card({ label, value, error }: { label: string; value: string; error?: boolean }) {
+function isPrompt(s: Step): boolean {
+  return s.kind === "model" && s.name === "user_prompt";
+}
+
+function Card({ label, value, error, note }: { label: string; value: string; error?: boolean; note?: string }) {
   return (
     <div className="card">
       <div className="muted small">{label}</div>
       <div className={error ? "metric error" : "metric"}>{value}</div>
+      {note && <div className="muted small">{note}</div>}
     </div>
   );
+}
+
+const TRUNCATED = /\n(\[truncated: \d+ chars, showing first \d+\])$/;
+
+// Decodes the JSON string prefix the hook cut at an arbitrary character.
+function decodePrefix(prefix: string): string {
+  if (!prefix.startsWith('"')) return prefix;
+  const body = prefix.slice(1);
+  for (let drop = 0; drop <= 6 && drop <= body.length; drop++) {
+    try {
+      return JSON.parse(`"${body.slice(0, body.length - drop)}"`) as string;
+    } catch {
+      // an escape may be cut in half: drop a trailing character and retry
+    }
+  }
+  return prefix;
+}
+
+function formatValue(value: unknown): string {
+  if (value === undefined) return "—";
+  if (typeof value === "string") {
+    const m = TRUNCATED.exec(value);
+    if (!m) return value;
+    return `${decodePrefix(value.slice(0, m.index))}\n${m[1]}`;
+  }
+  return JSON.stringify(value, null, 2);
 }
 
 function Json({ label, value }: { label: string; value: unknown }) {
   return (
     <div>
       <div className="muted small">{label}</div>
-      <pre>{value === undefined ? "—" : JSON.stringify(value, null, 2)}</pre>
+      <pre className="value">{formatValue(value)}</pre>
     </div>
   );
 }
