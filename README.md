@@ -20,12 +20,13 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | Postgres store | built | Used when `DATABASE_URL` is set. SSE fan-out is single-process |
 | Live step stream (SSE) | built | `GET /api/runs/{id}/stream` |
 | Run detail screen | built | Run list, summary cards, timeline, step input and output |
-| Python runner (`mock` and `ollama` providers) | built | Scripted demo tools with fake data. The runner finishes each run as passed or failed: step errors, the turn cap and optional `--expect-contains` / `--expect-file` checks decide |
+| Python runner (`mock`, `ollama` and `anthropic` providers) | built | Demo tools with fake data. `mock` and `ollama` run a script and finish each run as passed or failed: step errors, the turn cap and optional `--expect-contains` / `--expect-file` checks decide. `anthropic` runs a model-driven tool loop |
 | Claude Code hooks (`SessionStart`, `PostToolUse`, `SessionEnd`) | built | Session start opens the run and session end finishes it as `done`; each tool call sends tool name, repo and branch; inputs and outputs only with `CONSOLE_LOG_IO=1` |
 | Compare screen | planned | Placeholder in the UI |
 | Evals screen | planned | Placeholder in the UI |
 | Replay / rerun with another model | planned | |
-| Hosted model providers (Anthropic, OpenAI) | planned | |
+| Hosted model provider: Anthropic | built | `--provider anthropic`; needs your own API key |
+| Hosted model provider: OpenAI | planned | |
 | MCP proxy and MCP server | planned | |
 | OpenTelemetry ingest | planned | |
 | Codex integration | planned | The Source filter lists Codex, but nothing sends Codex runs yet |
@@ -34,7 +35,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 
 ## Runs come from
 
-- **The built-in runner:** a small scripted agent loop that uses the `mock` model or a local model through Ollama, with demo tools that return fake data. Hosted models and MCP are planned.
+- **The built-in runner:** a small agent runner with demo tools that return fake data. It uses a scripted loop with the `mock` model or a local model through Ollama, or a model-driven tool loop with Anthropic. OpenAI and MCP are planned.
 - **Claude Code:** through the `SessionStart`, `PostToolUse` and `SessionEnd` hooks. OpenTelemetry export is planned.
 - **Codex:** planned.
 
@@ -55,10 +56,10 @@ Planned parts are labelled "planned" in the diagram.
 ```mermaid
 flowchart TB
   UI["React UI"] --> API["Go API<br/>in-memory or Postgres store, SSE"]
-  Runner["Agent runner<br/>mock or Ollama"] --> API
+  Runner["Agent runner<br/>mock, Ollama or Anthropic"] --> API
   CC["Claude Code<br/>session hooks"] --> API
   API -. "when DATABASE_URL is set" .-> DB[("Postgres")]
-  Runner -. planned .-> Models["Hosted models and MCP proxy<br/>planned"]
+  Runner -. planned .-> Models["Hosted OpenAI and MCP proxy<br/>planned"]
   CX["Codex<br/>planned"] -.-> API
   OT["OpenTelemetry ingest<br/>planned"] -.-> API
   AWS["AWS: Terraform, ECS Fargate,<br/>S3 + CloudFront<br/>planned"] -.-> API
@@ -133,6 +134,15 @@ DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable'
 ```
 
 To use a local model instead, install [Ollama](https://ollama.com), pull a small model, and run with `--provider ollama --model <name>`.
+
+To let Claude pick the tools, use the Anthropic provider (calls cost money):
+
+```bash
+export ANTHROPIC_API_KEY=...   # required; sent only to api.anthropic.com
+python3 runner/runner.py --provider anthropic --max-turns 10 --max-run-tokens 50000
+```
+
+The model is `--model`, else `ANTHROPIC_MODEL`, else the default `claude-sonnet-5-5`. `--max-turns` (default 10) caps model calls and `--max-run-tokens` (default 50000) caps input plus output tokens; a run that hits a cap, or an API error, finishes as `failed`. The token cap is checked between calls, so one call can overshoot it. The tools still return demo data. The key is never posted to the console API.
 
 ## Roadmap
 
