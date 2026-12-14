@@ -17,7 +17,7 @@ factory/        Factory config; checks.sh is the gate
 
 ## Fresh checkout
 
-Requirements: Go 1.22+, Node 20+, Python 3.11+. Docker is optional: it only provides the local Postgres, which the API uses when `DATABASE_URL` is set.
+Requirements: Go 1.22+, Node 20.19+ (or 22.12+), Python 3.11+. Docker is optional: it only provides the local Postgres, which the API uses when `DATABASE_URL` is set.
 
 ```bash
 (cd api && go vet ./... && go test -race -count=1 ./...)

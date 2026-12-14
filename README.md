@@ -81,7 +81,7 @@ docs/           Architecture, data model, screens
 
 ## Run it locally
 
-Requirements: Go 1.22+, Node 20+, Python 3.11+. Docker is optional: it only provides the local Postgres.
+Requirements: Go 1.22+, Node 20.19+ (or 22.12+), Python 3.11+. Docker is optional: it only provides the local Postgres.
 
 Run each command in its own terminal, from the repo root.
 
