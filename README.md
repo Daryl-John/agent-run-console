@@ -30,7 +30,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | OpenTelemetry ingest | planned | |
 | Codex integration | planned | The Source filter lists Codex, but nothing sends Codex runs yet |
 | AWS infrastructure | planned | Terraform scaffold, no resources |
-| Public demo and deploy | planned | CI only runs vet, test, build and py_compile |
+| Public demo and deploy | planned | CI runs vet, the race-enabled Go tests, `npm ci` and the web build, py_compile and the hook unit tests. It does not deploy |
 
 ## Runs come from
 
