@@ -8,7 +8,7 @@ The UI has three tabs in the top bar, next to the title: Runs, Compare and Evals
 - **Refresh:** the run list refreshes about every 5 seconds, keeping the selection while that run is still listed. A notice shows when the live step stream disconnects or a list refresh fails, and the stream is reopened once refreshes succeed again.
 - **Header:** the task, then source, model, status, and repo@branch when the run has them.
 - **Summary cards:** Eval, Duration, Tokens, Steps and Errors. Eval shows the run's `pass` or `fail` (in red), or `—` while it is running or when the source reports no eval result (Claude Code runs). The other cards are computed from the run's steps. The header status and the Eval card follow the refreshed run list, so a run watched to its end updates without reselecting it.
-- **Timeline:** one row per step: an icon for model or tool call, the name, a bar showing when it ran within the run, and its latency. Steps with an error are marked with the `err` style.
+- **Timeline:** one row per step: an icon for model or tool call, the name, a bar showing when it ran within the run, and its latency. Steps with an error are marked with the `err` style. A Claude Code `user_prompt` step shows with the model icon but is the user's prompt, not a model call, and has 0 tokens and 0.0 s.
 - **Step panel:** click a step to see "Step N: name", its error if any, and its input and output as JSON.
 
 ### Planned for Run detail
