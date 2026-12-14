@@ -21,7 +21,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | Live step stream (SSE) | built | `GET /api/runs/{id}/stream` |
 | Run detail screen | built | Run list, summary cards, timeline, step input and output |
 | Python runner (`mock` and `ollama` providers) | built | Scripted demo tools with fake data. The runner finishes each run as passed or failed: step errors, the turn cap and optional `--expect-contains` / `--expect-file` checks decide |
-| Claude Code `PostToolUse` hook | built | Sends tool name, repo and branch; inputs and outputs only with `CONSOLE_LOG_IO=1` |
+| Claude Code hooks (`SessionStart`, `PostToolUse`, `SessionEnd`) | built | Session start opens the run and session end finishes it as `done`; each tool call sends tool name, repo and branch; inputs and outputs only with `CONSOLE_LOG_IO=1` |
 | Compare screen | planned | Placeholder in the UI |
 | Evals screen | planned | Placeholder in the UI |
 | Replay / rerun with another model | planned | |
@@ -35,7 +35,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 ## Runs come from
 
 - **The built-in runner:** a small scripted agent loop that uses the `mock` model or a local model through Ollama, with demo tools that return fake data. Hosted models and MCP are planned.
-- **Claude Code:** through the `PostToolUse` hook. OpenTelemetry export is planned.
+- **Claude Code:** through the `SessionStart`, `PostToolUse` and `SessionEnd` hooks. OpenTelemetry export is planned.
 - **Codex:** planned.
 
 ## Screens
@@ -56,7 +56,7 @@ Planned parts are labelled "planned" in the diagram.
 flowchart TB
   UI["React UI"] --> API["Go API<br/>in-memory or Postgres store, SSE"]
   Runner["Agent runner<br/>mock or Ollama"] --> API
-  CC["Claude Code<br/>PostToolUse hook"] --> API
+  CC["Claude Code<br/>session hooks"] --> API
   API -. "when DATABASE_URL is set" .-> DB[("Postgres")]
   Runner -. planned .-> Models["Hosted models and MCP proxy<br/>planned"]
   CX["Codex<br/>planned"] -.-> API
@@ -146,7 +146,7 @@ To use a local model instead, install [Ollama](https://ollama.com), pull a small
 
 ## Privacy
 
-The Claude Code hook sends only the tool name, repo and branch. Tool inputs and outputs are sent only when `CONSOLE_LOG_IO=1`. Runs are kept in memory on your machine, or in your local Postgres if you set `DATABASE_URL`. A public deployment is planned; don't point one at work sessions.
+The Claude Code hooks send only the tool name, repo and branch, plus run creation at session start and a `done` finish at session end. Tool inputs and outputs are sent only when `CONSOLE_LOG_IO=1`. Runs are kept in memory on your machine, or in your local Postgres if you set `DATABASE_URL`. A public deployment is planned; don't point one at work sessions.
 
 ## License
 
