@@ -14,6 +14,7 @@ import (
 
 	"github.com/Daryl-John/agent-run-console/api/internal/httpapi"
 	"github.com/Daryl-John/agent-run-console/api/internal/migrate"
+	"github.com/Daryl-John/agent-run-console/api/internal/prompts"
 	"github.com/Daryl-John/agent-run-console/api/internal/runs"
 )
 
@@ -83,7 +84,7 @@ func main() {
 	} else {
 		log.Print("store: postgres")
 	}
-	handler := httpapi.New(store)
+	handler := httpapi.New(store, prompts.NewMemStore())
 	log.Printf("agent-run-console api listening on %s", addr)
 	err = newServer(addr, handler).ListenAndServe()
 	closeStore()
