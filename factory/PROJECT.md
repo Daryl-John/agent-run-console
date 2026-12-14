@@ -7,13 +7,21 @@ Agent Run Console: an open-source console for recording, replaying and comparing
 
 Stack: Go API (`net/http`, SSE, in-memory store by default or a Postgres store when `DATABASE_URL` is set) in `api/`; React + TypeScript + Vite UI in `web/`; Python runner in `runner/`; Postgres schema in `db/migrations/`; Terraform in `infra/terraform/`; Claude Code hook in `integrations/claude-code/`.
 
-Built today: the API (with an optional Postgres store, selected by `DATABASE_URL`), the Run detail screen, the runner (mock and Ollama) and the Claude Code hook. Compare, Evals, AWS, MCP, OpenTelemetry, Codex and hosted model providers are planned, not built. Docs must say which is which. Out of scope: anything that runs agents on a user's real systems, and hosted multi-user features before auth exists.
+Built today:
+- **API:** `net/http` with validation, an in-memory store, and an optional Postgres store selected by `DATABASE_URL`. When it is set, the API applies `db/migrations/*.sql` itself at start (`api/internal/migrate`).
+- **Run detail screen:** timeline, step panel, Eval card, and a distinct row for recorded prompts.
+- **Runner:** the mock and Ollama providers, plus `--provider anthropic` (a real tool-use loop, needs `ANTHROPIC_API_KEY`). A run passes or fails from a real check, so a failed tool step fails the run. The Anthropic provider has only been tested against a stubbed HTTP layer, never a live key.
+- **Claude Code hooks:** session start and end open and finish runs. Under `CONSOLE_LOG_IO=1` the hook also sends tool input and output after best-effort redaction, and records each user prompt as a `user_prompt` step.
+- **Tests and CI:** Go, runner, hook and web (Vitest) tests run in the gate and in CI. CI also runs a Postgres service and a restart-persistence smoke test.
+
+Planned, not built: the Compare and Evals screens (placeholders), other hosted model providers, Codex runs, MCP, OpenTelemetry, AWS and Terraform resources, auth. Docs must say which is which. Out of scope: anything that runs agents on a user's real systems, and hosted multi-user features before auth exists.
 
 ## Security hot spots
 - The ingest endpoints (`POST /api/runs`, `/events`, `/finish`) have no auth. Do not widen what they accept or expose them publicly without adding auth.
-- `integrations/claude-code/*.py` (the hooks): nothing may be sent beyond tool name, repo and branch unless `CONSOLE_LOG_IO=1`. The only other calls are the lifecycle ones: run creation (`session_start.py`) and the `{"status":"done"}` finish (`session_end.py`). It must never block Claude Code (always exit 0, short timeouts). The session-id cache file lives in a shared temp dir; check path safety and permissions.
+- `integrations/claude-code/*.py` (the hooks): by default only tool name, repo and branch are sent, plus the lifecycle calls: run creation (`session_start.py`) and the `{"status":"done"}` finish (`session_end.py`). Under `CONSOLE_LOG_IO=1` they also send tool input and output (`post_tool_use.py`) and the user prompt (`user_prompt_submit.py`), all passed through `redact.py`. Redaction is best-effort and its README lists what it misses; free-text prompts are the weakest case. The hooks must never block Claude Code (always exit 0, short timeouts) and `user_prompt_submit.py` must print nothing, because its stdout is added to Claude's context. The session-id cache file lives in a shared temp dir; check path safety and permissions.
 - Tool inputs and outputs can contain secrets and personal data. Check any change that stores, logs or displays them.
-- SQL: the Postgres store (`api/internal/runs/pgstore.go`) is built: all queries must stay parameterized.
+- SQL: the Postgres store (`api/internal/runs/pgstore.go`) and the migration runner (`api/internal/migrate`) are built: all queries must stay parameterized, and errors must never show the connection string or password.
+- The runner's `ANTHROPIC_API_KEY` must never be printed, logged, or posted to the console API, including in error text.
 - CORS and any new HTTP listener settings; request body size limits.
 - `docker-compose.yml` credentials are local-only and must not be reused in Terraform or docs for any deployed setup.
 - Never commit `.env*`, `*.tfstate` or API keys.
