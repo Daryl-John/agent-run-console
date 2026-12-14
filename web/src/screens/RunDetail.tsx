@@ -32,6 +32,7 @@ export default function RunDetail() {
         });
     };
     setRuns(undefined);
+    setListError(undefined);
     load();
     const timer = setInterval(load, POLL_MS);
     return () => {
@@ -68,6 +69,7 @@ export default function RunDetail() {
   }, [selectedId, reconnects]);
 
   // A closed stream does not retry by itself: reopen it once a poll shows the API is back.
+  // Depends only on [runs]: every successful poll sets a new array; a status change alone must not reopen it.
   useEffect(() => {
     if (streamStatus === "closed" && runs?.some((r) => r.id === selectedId)) {
       setReconnects((n) => n + 1);
