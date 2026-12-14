@@ -3,7 +3,8 @@
 
 Claude Code passes the event as JSON on stdin. This script creates one console run
 per Claude Code session (cached in a private 0700 per-user dir under the temp dir) and appends each tool call as a step.
-Tool inputs and outputs are NOT sent unless CONSOLE_LOG_IO=1.
+Tool inputs and outputs are NOT sent unless CONSOLE_LOG_IO=1. Then they are redacted and truncated
+by redact.py first (best-effort); raw values are never sent.
 
 Install: see integrations/claude-code/README.md.
 """
@@ -112,8 +113,9 @@ def main() -> None:
         return
     step = {"kind": "tool", "name": event.get("tool_name", "unknown"), "latency_ms": 0}
     if LOG_IO:
-        step["input"] = event.get("tool_input")
-        step["output"] = event.get("tool_response")
+        import redact  # inside main() so a missing module takes the never-block path
+
+        step["input"], step["output"] = redact.prepare(event.get("tool_input"), event.get("tool_response"))
     send(session, step)
 
 

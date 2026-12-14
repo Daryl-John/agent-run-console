@@ -21,7 +21,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | Live step stream (SSE) | built | `GET /api/runs/{id}/stream` |
 | Run detail screen | built | Run list, summary cards, timeline, step input and output |
 | Python runner (`mock`, `ollama` and `anthropic` providers) | built | Demo tools with fake data. `mock` and `ollama` run a script and finish each run as passed or failed: step errors, the turn cap and optional `--expect-contains` / `--expect-file` checks decide. `anthropic` runs a model-driven tool loop |
-| Claude Code hooks (`SessionStart`, `PostToolUse`, `SessionEnd`) | built | Session start opens the run and session end finishes it as `done`; each tool call sends tool name, repo and branch; inputs and outputs only with `CONSOLE_LOG_IO=1` |
+| Claude Code hooks (`SessionStart`, `PostToolUse`, `SessionEnd`) | built | Session start opens the run and session end finishes it as `done`; each tool call sends tool name, repo and branch; inputs and outputs only with `CONSOLE_LOG_IO=1`, redacted (best-effort) and truncated, see the [hook README](integrations/claude-code/README.md#inputs-and-outputs-console_log_io1) |
 | Compare screen | planned | Placeholder in the UI |
 | Evals screen | planned | Placeholder in the UI |
 | Replay / rerun with another model | planned | |
@@ -156,7 +156,7 @@ The model is `--model`, else `ANTHROPIC_MODEL`, else the default `claude-sonnet-
 
 ## Privacy
 
-The Claude Code hooks send only the tool name, repo and branch, plus run creation at session start and a `done` finish at session end. Tool inputs and outputs are sent only when `CONSOLE_LOG_IO=1`. Runs are kept in memory on your machine, or in your local Postgres if you set `DATABASE_URL`. A public deployment is planned; don't point one at work sessions.
+The Claude Code hooks send only the tool name, repo and branch, plus run creation at session start and a `done` finish at session end. Tool inputs and outputs are sent only when `CONSOLE_LOG_IO=1`, and then they are redacted (best-effort, so a secret can slip through) and truncated to 8192 characters; see the [hook README](integrations/claude-code/README.md#inputs-and-outputs-console_log_io1). Runs are kept in memory on your machine, or in your local Postgres if you set `DATABASE_URL`. A public deployment is planned; don't point one at work sessions.
 
 ## License
 

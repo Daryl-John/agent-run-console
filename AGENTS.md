@@ -64,7 +64,7 @@ When you start a server to test something, use the port the factory gave you, an
 - **Tests:** Go tests use `httptest`; run with `-race`. Python has standard-library `unittest` tests for the hook in `integrations/claude-code/test_post_tool_use.py` and the runner in `runner/test_runner.py` and `runner/test_anthropic_provider.py` (stubbed HTTP, no network or key) (run with the discover command above, or `python3 integrations/claude-code/test_post_tool_use.py`); web tests use Vitest with jsdom and Testing Library, live next to the component as `*.test.tsx`, use explicit imports from `vitest` with no globals, and run with `cd web && npm test`. Add tests with new behavior where you can.
 - **UI:** strict TypeScript, no `any`, no component library. API types and fetch helpers live in `web/src/api.ts`. Every screen needs loading, empty and error states.
 - **Python:** standard library only (no pip dependencies) in `runner/` and `integrations/`.
-- **Hook:** `integrations/claude-code/post_tool_use.py` must never block Claude Code. It must always exit 0, use short timeouts, and send nothing beyond tool name, repo and branch unless `CONSOLE_LOG_IO=1`.
+- **Hook:** `integrations/claude-code/post_tool_use.py` must never block Claude Code. It must always exit 0, use short timeouts, and send nothing beyond tool name, repo and branch unless `CONSOLE_LOG_IO=1`, and the I/O sent then must pass through `redact.py`.
 - **Docs:** every claim in `README.md` and `docs/` must be true today or marked "planned". If you change behavior, change the docs in the same PR.
 - **Secrets:** never commit `.env*`, `*.tfstate` or keys. The credentials in `docker-compose.yml` are for local use only.
 
