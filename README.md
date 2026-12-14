@@ -20,7 +20,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | Postgres store | built | Used when `DATABASE_URL` is set. SSE fan-out is single-process |
 | Live step stream (SSE) | built | `GET /api/runs/{id}/stream` |
 | Run detail screen | built | Run list, summary cards, timeline, step input and output |
-| Python runner (`mock` and `ollama` providers) | built | Scripted demo tools with fake data; the runner reports every run as passed |
+| Python runner (`mock` and `ollama` providers) | built | Scripted demo tools with fake data. The runner finishes each run as passed or failed: step errors, the turn cap and optional `--expect-contains` / `--expect-file` checks decide |
 | Claude Code hooks (`SessionStart`, `PostToolUse`, `SessionEnd`) | built | Session start opens the run and session end finishes it as `done`; each tool call sends tool name, repo and branch; inputs and outputs only with `CONSOLE_LOG_IO=1` |
 | Compare screen | planned | Placeholder in the UI |
 | Evals screen | planned | Placeholder in the UI |
@@ -30,7 +30,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | OpenTelemetry ingest | planned | |
 | Codex integration | planned | The Source filter lists Codex, but nothing sends Codex runs yet |
 | AWS infrastructure | planned | Terraform scaffold, no resources |
-| Public demo and deploy | planned | CI runs vet, the race-enabled Go tests (including the Postgres tests, against a `postgres:16` service), a restart smoke test (`runner/smoke.py`), `npm ci` and the web build, py_compile and the hook unit tests. It does not deploy |
+| Public demo and deploy | planned | CI runs vet, the race-enabled Go tests (including the Postgres tests, against a `postgres:16` service), a restart smoke test (`runner/smoke.py`), `npm ci` and the web build, py_compile and the hook and runner unit tests. It does not deploy |
 
 ## Runs come from
 
@@ -93,7 +93,12 @@ Run each command in its own terminal, from the repo root.
 
 # 3. A demo run with the mock model (no API keys needed)
 python3 runner/runner.py --task "Triage support ticket" --provider mock
+
+# ...with a check: the run fails unless the final answer contains the text
+python3 runner/runner.py --provider mock --expect-contains "(mock)"
 ```
+
+The runner also takes `--expect-file PATH` (the file must exist when the run ends) and `--max-turns N` (cap on model calls, default 10). A run passes only if no step errored and every check holds; the reason is recorded as a last `eval_check` step. `get_customer` times out at random on purpose, so some demo runs fail.
 
 `ADDR` sets the API listen address (default `:8080`). `CONSOLE_API` sets the API address for the runner and hook. The UI's proxy target is fixed at `localhost:8080`.
 
