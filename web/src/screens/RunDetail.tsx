@@ -1,32 +1,88 @@
-import { useEffect, useMemo, useState } from "react";
-import { getRun, listRuns, sourceLabel, streamSteps, type Run, type Source, type Step } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { getRun, listRuns, sourceLabel, streamSteps, type Run, type StreamStatus, type Source, type Step } from "../api";
+
+const POLL_MS = 5000;
 
 export default function RunDetail() {
   const [source, setSource] = useState<Source | "">("");
-  const [runs, setRuns] = useState<Run[]>([]);
+  const [runs, setRuns] = useState<Run[]>();
   const [selectedId, setSelectedId] = useState<string>();
   const [run, setRun] = useState<Run>();
   const [steps, setSteps] = useState<Step[]>([]);
   const [selectedSeq, setSelectedSeq] = useState<number>();
-  const [error, setError] = useState<string>();
+  const [listError, setListError] = useState<string>();
+  const [runError, setRunError] = useState<string>();
+  const [streamStatus, setStreamStatus] = useState<StreamStatus>("connecting");
+  const [reconnects, setReconnects] = useState(0);
+  const pollFailed = useRef(false);
 
   useEffect(() => {
-    listRuns(source || undefined)
-      .then((r) => {
-        setRuns(r);
-        setSelectedId((id) => id ?? r[0]?.id);
-      })
-      .catch((e: Error) => setError(e.message));
+    let ctrl: AbortController | undefined;
+    const load = () => {
+      ctrl?.abort();
+      const c = new AbortController();
+      ctrl = c;
+      listRuns(source || undefined, c.signal)
+        .then((r) => {
+          setRuns(r);
+          setListError(undefined);
+          // Through a proxy an open stream can hang without an error event when the API dies,
+          // so reopen it on the first successful poll after a failed one.
+          if (pollFailed.current) setReconnects((n) => n + 1);
+          pollFailed.current = false;
+          setSelectedId((id) => (id && r.some((x) => x.id === id) ? id : r[0]?.id));
+        })
+        .catch((e: Error) => {
+          if (c.signal.aborted) return;
+          pollFailed.current = true;
+          setListError(e.message);
+        });
+    };
+    setRuns(undefined);
+    setListError(undefined);
+    pollFailed.current = false;
+    load();
+    const timer = setInterval(load, POLL_MS);
+    return () => {
+      clearInterval(timer);
+      ctrl?.abort();
+    };
   }, [source]);
 
   useEffect(() => {
-    if (!selectedId) return;
+    setRun(undefined);
     setSteps([]);
-    getRun(selectedId).then(setRun).catch((e: Error) => setError(e.message));
-    return streamSteps(selectedId, (s) =>
-      setSteps((prev) => (prev.some((p) => p.seq === s.seq) ? prev : [...prev, s])),
-    );
+    setSelectedSeq(undefined);
+    setRunError(undefined);
+    if (!selectedId) return;
+    const ctrl = new AbortController();
+    getRun(selectedId, ctrl.signal)
+      .then((r) => {
+        setRun(r);
+        setRunError(undefined);
+      })
+      .catch((e: Error) => {
+        if (!ctrl.signal.aborted) setRunError(e.message);
+      });
+    return () => ctrl.abort();
   }, [selectedId]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    return streamSteps(
+      selectedId,
+      (s) => setSteps((prev) => (prev.some((p) => p.seq === s.seq) ? prev : [...prev, s])),
+      setStreamStatus,
+    );
+  }, [selectedId, reconnects]);
+
+  // A closed stream does not retry by itself: reopen it once a poll shows the API is back.
+  // Depends only on [runs]: every successful poll sets a new array; a status change alone must not reopen it.
+  useEffect(() => {
+    if (streamStatus === "closed" && runs?.some((r) => r.id === selectedId)) {
+      setReconnects((n) => n + 1);
+    }
+  }, [runs]);
 
   const totals = useMemo(() => {
     const ms = steps.reduce((a, s) => a + s.latency_ms, 0);
@@ -50,8 +106,10 @@ export default function RunDetail() {
             <option value="codex">Codex</option>
           </select>
         </label>
-        {runs.length === 0 && <p className="muted">No runs yet. Start one with the runner.</p>}
-        {runs.map((r) => (
+        {listError && <p className="error">{listError}</p>}
+        {!runs && !listError && <p className="muted">Loading runs…</p>}
+        {runs?.length === 0 && <p className="muted">No runs yet. Start one with the runner.</p>}
+        {runs?.map((r) => (
           <button
             key={r.id}
             className={r.id === selectedId ? "run-item selected" : "run-item"}
@@ -66,7 +124,12 @@ export default function RunDetail() {
       </aside>
 
       <section className="content">
-        {error && <p className="error">{error}</p>}
+        {!selectedId && <p className="muted">Select a run.</p>}
+        {selectedId && runError && <p className="error">{runError}</p>}
+        {selectedId && !run && !runError && <p className="muted">Loading run…</p>}
+        {selectedId && (listError || streamStatus === "disconnected" || streamStatus === "closed") && (
+          <p className="error">Live stream disconnected. Reconnecting…</p>
+        )}
         {run && (
           <>
             <div>
@@ -84,6 +147,7 @@ export default function RunDetail() {
             </div>
             <div className="panel">
               <h2>Timeline</h2>
+              {steps.length === 0 && <p className="muted">No steps yet.</p>}
               {steps.map((s) => {
                 const left = totals.ms ? (offset / totals.ms) * 100 : 0;
                 const width = totals.ms ? Math.max((s.latency_ms / totals.ms) * 100, 1) : 0;
