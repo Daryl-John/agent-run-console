@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getRun, listRuns, sourceLabel, streamSteps, type Run, type StreamStatus, type Source, type Step } from "../api";
 
 const POLL_MS = 5000;
@@ -14,6 +14,7 @@ export default function RunDetail() {
   const [runError, setRunError] = useState<string>();
   const [streamStatus, setStreamStatus] = useState<StreamStatus>("connecting");
   const [reconnects, setReconnects] = useState(0);
+  const pollFailed = useRef(false);
 
   useEffect(() => {
     let ctrl: AbortController | undefined;
@@ -25,14 +26,21 @@ export default function RunDetail() {
         .then((r) => {
           setRuns(r);
           setListError(undefined);
+          // Through a proxy an open stream can hang without an error event when the API dies,
+          // so reopen it on the first successful poll after a failed one.
+          if (pollFailed.current) setReconnects((n) => n + 1);
+          pollFailed.current = false;
           setSelectedId((id) => (id && r.some((x) => x.id === id) ? id : r[0]?.id));
         })
         .catch((e: Error) => {
-          if (!c.signal.aborted) setListError(e.message);
+          if (c.signal.aborted) return;
+          pollFailed.current = true;
+          setListError(e.message);
         });
     };
     setRuns(undefined);
     setListError(undefined);
+    pollFailed.current = false;
     load();
     const timer = setInterval(load, POLL_MS);
     return () => {
@@ -119,7 +127,7 @@ export default function RunDetail() {
         {!selectedId && <p className="muted">Select a run.</p>}
         {selectedId && runError && <p className="error">{runError}</p>}
         {selectedId && !run && !runError && <p className="muted">Loading run…</p>}
-        {selectedId && (streamStatus === "disconnected" || streamStatus === "closed") && (
+        {selectedId && (listError || streamStatus === "disconnected" || streamStatus === "closed") && (
           <p className="error">Live stream disconnected. Reconnecting…</p>
         )}
         {run && (

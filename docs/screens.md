@@ -5,7 +5,7 @@ The UI has three tabs in the top bar, next to the title: Runs, Compare and Evals
 ## Run detail (Runs tab, built)
 
 - **Sidebar:** a Source filter (All, Console, Claude Code, Codex), then the run list. Each run shows its task, then source, model and status. With no runs, it says "No runs yet. Start one with the runner." The filter offers Codex, but nothing sends Codex runs yet (planned).
-- **Refresh:** the run list refreshes about every 5 seconds, keeping the selection while that run is still listed. A notice shows when the live step stream disconnects.
+- **Refresh:** the run list refreshes about every 5 seconds, keeping the selection while that run is still listed. A notice shows when the live step stream disconnects or a list refresh fails, and the stream is reopened once refreshes succeed again.
 - **Header:** the task, then source, model, status, and repo@branch when the run has them.
 - **Summary cards:** Duration, Tokens, Steps and Errors, computed from the run's steps.
 - **Timeline:** one row per step: an icon for model or tool call, the name, a bar showing when it ran within the run, and its latency. Steps with an error are marked with the `err` style.
