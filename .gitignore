@@ -8,3 +8,6 @@ __pycache__/
 *.tfstate
 *.tfstate.*
 .DS_Store
+/factory/jobs/
+/.worktrees/
+factory/reports/
