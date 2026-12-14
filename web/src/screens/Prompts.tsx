@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, createPrompt, deletePrompt, listPrompts, updatePrompt, type Prompt } from "../api";
 
 /** A prompt id, or "new" for an unsaved prompt. */
-type Selection = string | "new";
+type Selection = string;
 
 export default function Prompts() {
   const [prompts, setPrompts] = useState<Prompt[]>();
@@ -15,6 +15,19 @@ export default function Prompts() {
   const [confirming, setConfirming] = useState(false);
   const [formError, setFormError] = useState<string>();
   const [actionError, setActionError] = useState<string>();
+
+  const newRef = useRef<HTMLButtonElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const [focusTarget, setFocusTarget] = useState<"new" | "name" | "delete">();
+
+  // Moves focus once the element for the action exists, so it never falls back to the body.
+  useEffect(() => {
+    if (!focusTarget) return;
+    const el = { new: newRef, name: nameRef, delete: deleteRef }[focusTarget].current;
+    el?.focus();
+    setFocusTarget(undefined);
+  }, [focusTarget]);
 
   const load = useCallback((signal?: AbortSignal) => {
     setListError(undefined);
@@ -49,6 +62,7 @@ export default function Prompts() {
     setSelected("new");
     setName("");
     setTask("");
+    setFocusTarget("name");
   };
 
   const retry = () => {
@@ -71,6 +85,7 @@ export default function Prompts() {
       setSelected(saved.id);
       setName(saved.name);
       setTask(saved.task);
+      if (selected === "new") setFocusTarget("name");
     } catch (err) {
       if (err instanceof ApiError && err.status === 400) {
         setFormError(err.message);
@@ -94,8 +109,10 @@ export default function Prompts() {
       setName("");
       setTask("");
       setConfirming(false);
+      setFocusTarget("new");
     } catch (err) {
       setConfirming(false);
+      setFocusTarget("delete");
       setActionError(`Could not delete: ${(err as Error).message}`);
       if (err instanceof ApiError && err.status === 404) void load();
     } finally {
@@ -108,7 +125,7 @@ export default function Prompts() {
   return (
     <div className="split">
       <aside className="sidebar" aria-label="Saved prompts">
-        <button className="btn primary" onClick={openNew}>
+        <button ref={newRef} className="btn primary" onClick={openNew}>
           New prompt
         </button>
         {listError ? (
@@ -140,10 +157,11 @@ export default function Prompts() {
           <p className="muted">Select a prompt, or create a new one.</p>
         ) : (
           <form className="panel" onSubmit={save} aria-label={selected === "new" ? "New prompt" : "Edit prompt"}>
-            <h1>{selected === "new" ? "New prompt" : (current?.name ?? "Edit prompt")}</h1>
+            <h1 className="editor-title">{selected === "new" ? "New prompt" : (current?.name ?? "Edit prompt")}</h1>
             <label className="field">
               Name
               <input
+                ref={nameRef}
                 value={name}
                 maxLength={200}
                 onChange={(e) => setName(e.target.value)}
@@ -173,7 +191,7 @@ export default function Prompts() {
                 {saving ? "Saving…" : "Save"}
               </button>
               {selected !== "new" && !confirming && (
-                <button type="button" className="btn danger" onClick={() => setConfirming(true)}>
+                <button ref={deleteRef} type="button" className="btn danger" onClick={() => setConfirming(true)}>
                   Delete
                 </button>
               )}
@@ -184,7 +202,11 @@ export default function Prompts() {
                 <button type="button" className="btn danger" disabled={deleting} onClick={() => void remove()}>
                   {deleting ? "Deleting…" : "Delete"}
                 </button>
-                <button type="button" className="btn" onClick={() => setConfirming(false)}>
+                <button type="button" className="btn" onClick={() => {
+                    setConfirming(false);
+                    setFocusTarget("delete");
+                  }}
+                >
                   Cancel
                 </button>
               </div>

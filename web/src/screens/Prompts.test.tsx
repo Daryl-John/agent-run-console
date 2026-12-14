@@ -122,6 +122,26 @@ describe("Prompts", () => {
     expect(calls.find((c) => c.method === "DELETE")?.url).toBe("/api/prompts/a");
   });
 
+  it("moves focus to the New prompt button after delete, and to Delete after Cancel", async () => {
+    handler = (c) => (c.method === "DELETE" ? Promise.resolve({ status: 204 }) : ok([prompt("a", "Triage", "t")]));
+    render(<Prompts />);
+    fireEvent.click(await screen.findByRole("button", { name: "Triage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Confirm delete" })).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "New prompt" })));
+  });
+
+  it("focuses the Name field for a new prompt", async () => {
+    handler = () => ok([]);
+    render(<Prompts />);
+    await screen.findByText(/No prompts yet/);
+    fireEvent.click(screen.getByRole("button", { name: "New prompt" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
+  });
+
   it("shows a 400 message next to the form and keeps the input", async () => {
     const msg = "invalid input: name and task are required";
     handler = (c) => (c.method === "POST" ? Promise.resolve({ status: 400, body: { error: msg } }) : ok([]));
