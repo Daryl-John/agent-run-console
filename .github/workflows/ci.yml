@@ -13,11 +13,6 @@ jobs:
         working-directory: api
     # Throwaway CI-only credentials for a database that lives for this job.
     env:
-      PGHOST: localhost
-      PGPORT: "5432"
-      PGUSER: ci
-      PGPASSWORD: ci-only-password
-      PGDATABASE: console_ci
       TEST_DATABASE_URL: postgres://ci:ci-only-password@localhost:5432/console_ci?sslmode=disable
       DATABASE_URL: postgres://ci:ci-only-password@localhost:5432/console_ci?sslmode=disable
     services:
@@ -39,8 +34,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
-      - name: Apply migrations
-        run: for f in ../db/migrations/*.sql; do psql -v ON_ERROR_STOP=1 -f "$f"; done
       - run: go vet ./...
       - run: go test -race -count=1 ./...
         env:
@@ -60,6 +53,7 @@ jobs:
           node-version: "20"
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - run: npm test
 
   runner:
     runs-on: ubuntu-latest

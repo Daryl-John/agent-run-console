@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Restart smoke test: run the mock runner against the API on Postgres, restart the API, and
-check that the run and its steps persisted. Needs DATABASE_URL and Go. Standard library only.
+check that the run's status, eval result and steps are the same before and after the restart,
+whether the run passed or failed. Needs DATABASE_URL and Go. Standard library only.
 
 The script never prints DATABASE_URL. The API does not log it either.
 """
@@ -32,7 +33,7 @@ def free_port():
 def start_api(binary, port, logpath):
     env = dict(os.environ, ADDR=f"127.0.0.1:{port}")
     with open(logpath, "ab") as log:
-        return subprocess.Popen([binary], env=env, stdout=log, stderr=subprocess.STDOUT)
+        return subprocess.Popen([binary], env=env, cwd=os.path.join(ROOT, "api"), stdout=log, stderr=subprocess.STDOUT)
 
 
 def stop_api(proc):
@@ -72,12 +73,33 @@ def fetch_run(base, run_id):
         raise Fail(f"GET run {run_id} returned HTTP {e.code}")
 
 
-def summary(run):
-    return {
-        "id": run.get("id"),
-        "status": run.get("status"),
-        "steps": [(s.get("seq"), s.get("kind"), s.get("name")) for s in run.get("steps") or []],
-    }
+def step_error(step):
+    return step.get("error") or ""
+
+
+def check_finished(run):
+    if run.get("status") not in ("passed", "failed"):
+        raise Fail(f"run did not finish: status is {run.get('status')!r}")
+    if not run.get("eval_result"):
+        raise Fail("run did not finish: eval_result is empty")
+
+
+def diff_runs(before, after):
+    """Return a message naming the first field that differs between two runs, or None."""
+    for field in ("id", "status", "eval_result"):
+        if before.get(field) != after.get(field):
+            return f"{field} before={before.get(field)!r} after={after.get(field)!r}"
+    bs = before.get("steps") or []
+    as_ = after.get("steps") or []
+    if len(bs) != len(as_):
+        return f"step count before={len(bs)!r} after={len(as_)!r}"
+    for i, (b, a) in enumerate(zip(bs, as_)):
+        for field in ("seq", "kind", "name"):
+            if b.get(field) != a.get(field):
+                return f"step {i} {field} before={b.get(field)!r} after={a.get(field)!r}"
+        if step_error(b) != step_error(a):
+            return f"step {i} error before={step_error(b)!r} after={step_error(a)!r}"
+    return None
 
 
 def main():
@@ -107,8 +129,7 @@ def main():
         run_id = m.group(1)
 
         before = fetch_run(base, run_id)
-        if before.get("status") != "passed":
-            raise Fail(f"run status is {before.get('status')!r}, want 'passed'")
+        check_finished(before)
         seqs = [s.get("seq") for s in before.get("steps") or []]
         if not seqs:
             raise Fail("run has no steps")
@@ -120,9 +141,10 @@ def main():
         wait_healthy(proc, base)
 
         after = fetch_run(base, run_id)
-        if summary(after) != summary(before):
-            raise Fail("run or steps differ after the API restart")
-        print(f"smoke ok: run {run_id} with {len(seqs)} steps survived an API restart")
+        diff = diff_runs(before, after)
+        if diff:
+            raise Fail(diff)
+        print(f"smoke ok: run {run_id} ({before['status']}, {len(seqs)} steps) survived an API restart")
     except Fail:
         if os.path.exists(logpath):
             with open(logpath, errors="replace") as f:

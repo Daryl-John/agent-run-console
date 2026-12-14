@@ -7,13 +7,13 @@
 | UI | React, TypeScript, Vite | built (Run detail); Compare and Evals are planned placeholders | Run list, timeline, step inspector |
 | API | Go (`net/http`) | built; in-memory store by default, Postgres when `DATABASE_URL` is set | Store runs and steps, ingest events, stream them to the UI over SSE |
 | Database | Postgres | built for runs and steps, used when `DATABASE_URL` is set | Runs and steps today. Eval cases and results are planned |
-| Runner | Python | built (`mock` and `ollama`) | Runs a scripted agent loop with local demo tools, posting each step as an event |
+| Runner | Python | built (`mock`, `ollama` and `anthropic`) | Runs a scripted loop (`mock`, `ollama`) or a model-driven tool loop (`anthropic`) over local demo tools, posting each step as an event |
 | MCP proxy | Python | planned | Sit in front of any MCP server and record every tool call |
 | Infra | Terraform, AWS | planned | Scaffold with no resources. Planned: ECS Fargate (API, runner), RDS Postgres, S3 + CloudFront (UI) |
 
 ## Storage
 
-The API persists runs and steps to Postgres when `DATABASE_URL` is set, and otherwise keeps them in memory. SSE fan-out is in-process, so running multiple API instances is not supported (cross-process fan-out is planned).
+The API persists runs and steps to Postgres when `DATABASE_URL` is set, applying pending migrations from `db/migrations` at start, and otherwise keeps them in memory. SSE fan-out is in-process, so running multiple API instances is not supported (cross-process fan-out is planned).
 
 ## How a run flows
 
@@ -28,7 +28,8 @@ The runner talks to one interface with several implementations:
 
 - `mock`: scripted replies, for tests and demos with no keys (built)
 - `ollama`: a local model on the laptop (built)
-- `anthropic`, `openai`: hosted models (planned)
+- `anthropic`: a hosted model that picks the tools itself in a loop capped by `--max-turns` and `--max-run-tokens` (built; needs `ANTHROPIC_API_KEY`)
+- `openai`: a hosted model (planned)
 
 Planned: the public demo uses hosted models, so it works when the laptop is off.
 

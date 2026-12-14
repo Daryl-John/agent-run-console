@@ -9,7 +9,7 @@ api/            Go API (net/http, in-memory or Postgres store, SSE)   module: gi
 web/            React + TypeScript + Vite UI
 runner/         Python demo runner and tools (standard library only)
 integrations/   Claude Code PostToolUse hook (standard library only)
-db/migrations/  Postgres schema (used by the API when DATABASE_URL is set)
+db/migrations/  Postgres schema (applied by the API at start when DATABASE_URL is set)
 infra/          Terraform scaffold (no resources yet)
 docs/           Architecture, data model, screens
 factory/        Factory config; checks.sh is the gate
@@ -21,13 +21,13 @@ Requirements: Go 1.22+, Node 20+, Python 3.11+. Docker is optional: it only prov
 
 ```bash
 (cd api && go vet ./... && go test -race -count=1 ./...)
-(cd web && npm ci && npm run build)
+(cd web && npm ci && npm run build && npm test)
 python3 -m py_compile runner/*.py integrations/claude-code/*.py
 python3 -m unittest discover -s integrations/claude-code -p 'test_*.py'
 python3 -m unittest discover -s runner -p 'test_*.py'
 ```
 
-`factory/checks.sh` runs all of the above. Run it before pushing. CI also runs the Postgres suite (with `REQUIRE_POSTGRES_TESTS=1`, so a missing database fails instead of skipping) and the restart smoke test `runner/smoke.py` against a `postgres:16` service. The gate has no database, so it skips the Postgres tests and only compiles `smoke.py`.
+`factory/checks.sh` runs all of the above. Run it before pushing. CI also runs the Postgres suite (with `REQUIRE_POSTGRES_TESTS=1`, so a missing database fails instead of skipping) and the restart smoke test `runner/smoke.py` against a `postgres:16` service. The gate has no database, so it skips the Postgres tests and only compiles `smoke.py`. CI also runs the web tests (`npm test`), but `factory/checks.sh` does not yet, because a human must add them.
 
 Use `npm ci`, not `npm install`: the lockfile is committed. A fresh git worktree has no `web/node_modules`, so install there first.
 
@@ -37,7 +37,7 @@ Use `npm ci`, not `npm install`: the lockfile is committed. A fresh git worktree
 # API on :8080 (override with ADDR=:18080). Runs live in memory and vanish on restart.
 cd api && go run ./cmd/api
 
-# Same, on Postgres: `docker compose up -d db`, then set DATABASE_URL. Startup fails fast if it can't connect.
+# Same, on Postgres: `docker compose up -d db`, then set DATABASE_URL. The API applies pending db/migrations at start (so run it from api/), and fails fast if it can't connect or migrate.
 cd api && DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable' go run ./cmd/api
 
 # Postgres tests: skipped unless TEST_DATABASE_URL points at a separate test database (see README).
@@ -61,7 +61,7 @@ When you start a server to test something, use the port the factory gave you, an
 ## Conventions
 
 - **API:** handlers in `api/internal/httpapi`, store in `api/internal/runs`. Validate input in the handler or store and return 400 for bad input (validation errors wrap `runs.ErrInvalid`), 404 for a missing run, 409 for finishing an already finished run, 413 for a body over 1 MiB, 500 for anything else. Any new `Store` method needs a test. Keep the `Store` interface Postgres-ready: do not add methods that only make sense in memory. `MemStore` and `PGStore` are the two `Store` implementations. They share validation (`validate.go`) and in-process SSE fan-out (`fanout.go`). Add new `Store` behaviour to the shared suite `runStoreSuite` so both run it. `PGStore` uses parameterised SQL only and never returns raw database errors. Never put the password from `DATABASE_URL` in an error or a log line.
-- **Tests:** Go tests use `httptest`; run with `-race`. Python has standard-library `unittest` tests for the hook in `integrations/claude-code/test_post_tool_use.py` and the runner in `runner/test_runner.py` (run with the discover command above, or `python3 integrations/claude-code/test_post_tool_use.py`); web tests are planned. Add tests with new behavior where you can.
+- **Tests:** Go tests use `httptest`; run with `-race`. Python has standard-library `unittest` tests for the hook in `integrations/claude-code/test_post_tool_use.py` and the runner in `runner/test_runner.py` and `runner/test_anthropic_provider.py` (stubbed HTTP, no network or key) (run with the discover command above, or `python3 integrations/claude-code/test_post_tool_use.py`); web tests use Vitest with jsdom and Testing Library, live next to the component as `*.test.tsx`, use explicit imports from `vitest` with no globals, and run with `cd web && npm test`. Add tests with new behavior where you can.
 - **UI:** strict TypeScript, no `any`, no component library. API types and fetch helpers live in `web/src/api.ts`. Every screen needs loading, empty and error states.
 - **Python:** standard library only (no pip dependencies) in `runner/` and `integrations/`.
 - **Hook:** `integrations/claude-code/post_tool_use.py` must never block Claude Code. It must always exit 0, use short timeouts, and send nothing beyond tool name, repo and branch unless `CONSOLE_LOG_IO=1`, and the I/O sent then must pass through `redact.py`.
