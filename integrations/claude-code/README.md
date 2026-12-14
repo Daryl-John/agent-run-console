@@ -44,23 +44,30 @@ Redaction is **best-effort**. Use `CONSOLE_LOG_IO=1` only where leaking a missed
 
 What is redacted:
 
-- `KEY=value` pairs, optionally after `export `. The key is an identifier whose name contains, in any case, `TOKEN`, `SECRET`, `KEY`, `PASSWORD`, `PASSWD`, `PWD`, `CREDENTIAL`, `AUTH` or `PRIVATE`. The value can be single-quoted, double-quoted or unquoted. It becomes `KEY=[REDACTED]`. (`PWD=/path` is redacted too.)
-- `Authorization:` headers (any case, any scheme). The rest of the line, or up to a closing quote such as in `curl -H "Authorization: Bearer x"`, becomes `Authorization: [REDACTED]`.
-- Token prefixes, replaced whole with `[REDACTED]`: `sk-ant-` and `sk-` (20+ chars of `A-Za-z0-9_-`), `ghp_` `gho_` `ghu_` `ghs_` `ghr_` (20+ alphanumerics), `github_pat_` (20+ of `A-Za-z0-9_`), `xoxa-` `xoxb-` `xoxp-` `xoxr-` (10+ of `A-Za-z0-9-`), `AKIA` plus exactly 16 of `0-9A-Z`, `glpat-` (20+ of `A-Za-z0-9_-`).
+- `KEY=value` pairs, optionally after `export `, also written `KEY = value` or `KEY:value` (no space after the colon). The key is an identifier whose name contains, in any case, `TOKEN`, `SECRET`, `KEY`, `PASSWORD`, `PASSWD`, `PASS`, `PWD`, `PW`, `CREDENTIAL`, `AUTH` or `PRIVATE`. The value can be single-quoted or double-quoted (backslash-escaped quotes inside are handled) or unquoted (up to whitespace). It becomes `KEY=[REDACTED]`. `PWD=/path` is redacted too.
+- Command-line flags whose name contains one of those words, with the value after a space: `--password hunter2` becomes `--password [REDACTED]`. (`--password=...` is the `KEY=value` case.)
+- `Authorization:` headers (any case, any scheme). The rest of the line, or up to a closing quote such as in `curl -H "Authorization: Bearer x"`, becomes `Authorization: [REDACTED]`. `Cookie:`, `Set-Cookie:`, `X-Api-Key:` and `X-Auth-Token:` headers are handled the same way and keep their name.
+- URL passwords: in `scheme://user:password@host` the password becomes `[REDACTED]`.
+- `curl -u user:password` and `--user user:password` (a `-u` value without a colon is left alone).
+- Token prefixes, replaced whole with `[REDACTED]`: `sk-ant-` and `sk-` (20+ chars of `A-Za-z0-9_-`), `sk_live_` and `sk_test_` (10+ alphanumerics), `ghp_` `gho_` `ghu_` `ghs_` `ghr_` (20+ alphanumerics), `github_pat_` (20+ of `A-Za-z0-9_`), `xoxa-` `xoxb-` `xoxp-` `xoxr-` (10+ of `A-Za-z0-9-`), `AKIA` plus exactly 16 of `0-9A-Z`, `glpat-` (20+ of `A-Za-z0-9_-`), `AIza` plus 35 of `A-Za-z0-9_-`, `npm_` (20+ alphanumerics), and JWTs (`eyJ....eyJ....signature`). A token glued to a letter or digit before it is not matched.
 - PEM private keys: `-----BEGIN ... PRIVATE KEY-----` through the matching END line (or to the end of the string if there is none) becomes `[REDACTED PRIVATE KEY]`.
-- `.env` files: when `tool_input.file_path` has the basename `.env` or `.env.<suffix>`, every string value in the input and output becomes `[REDACTED .env content]`. `file_path` and `filePath` values are kept. This covers Read, Write and Edit.
+- Env files: when `tool_input.file_path` has the basename `.env`, `.envrc`, `.env.<suffix>` or `<name>.env` (for example `.env.local`, `prod.env`), every string value in the input and output becomes `[REDACTED .env content]`. This covers Read, Write and Edit. Only `file_path` is looked at, not `path` or `notebook_path`.
 
-Truncation happens after redaction, to input and output separately. If `json.dumps` of the value is longer than 8192 characters, the value becomes a string: the first 8192 characters of that JSON, then `\n[truncated: <total> chars, showing first 8192]`. Shorter values are sent unchanged. The total counts the redacted, pre-capped value.
+Sent as is, for every tool: dict **keys**, and the **values** of `file_path` and `filePath` (so a secret in a key or a path is sent). Numbers, booleans and null are also sent as is.
+
+Truncation happens after redaction, to input and output separately. If `json.dumps` of the value is longer than 8192 characters, the value is replaced by one string, not structured JSON: the first 8192 characters of that JSON, then `\n[truncated: <total> chars, showing first 8192]`. Shorter values are sent unchanged as structured JSON. The total counts the redacted, pre-capped value.
 
 Not covered:
 
 - Secrets with no known prefix and no secret-looking key name.
 - Secrets split across lines or encoded (base64, URL-encoded, hex).
-- Secret-looking JSON keys such as `{"password": "..."}`. Only `KEY=value` text is matched.
-- `KEY: value` YAML-style pairs.
+- Secret-looking JSON keys such as `{"password": "..."}`: the value is sent as is unless its text matches a pattern above.
+- `KEY: value` YAML-style pairs with a space after the colon.
 - A bare `Bearer <token>` without an `Authorization:` header.
-- Secret files other than `.env*`, for example `credentials.json`, `*.pem` files read by path, `~/.aws/credentials` and `.npmrc`.
-- `.env` contents reached by other tools (`Bash cat .env`, Grep, MultiEdit, NotebookEdit).
+- Secret files other than the env files above, for example `credentials.json`, `*.pem` files read by path, `~/.aws/credentials` and `.npmrc`.
+- `.env` contents reached by other tools (`Bash cat .env`, Grep, MultiEdit, NotebookEdit), or by a path key other than `file_path`.
+- Passwords in URLs without a scheme, or in forms other than `user:password@`; `-u`/`--user` values without a colon.
+- Dict keys and `file_path`/`filePath` values (see above).
 - Anything in the first 8192 characters that matches none of the patterns.
 
 ### Reliability

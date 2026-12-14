@@ -80,6 +80,55 @@ class RedactStringTest(unittest.TestCase):
     def test_secret_after_non_secret_assignment(self) -> None:
         self.assertEqual(redact.redact_string("A=1 B_TOKEN=x C=2"), "A=1 B_TOKEN=[REDACTED] C=2")
 
+    def test_escaped_quotes(self) -> None:
+        self.assertEqual(redact.redact_string('TOKEN="ab \\"S3CR3T\\" cd" next'), "TOKEN=[REDACTED] next")
+        self.assertEqual(redact.redact_string("SECRET='ab \\'S3CR3T\\' cd' next"), "SECRET=[REDACTED] next")
+
+    def test_short_and_spaced_keys(self) -> None:
+        cases = {"pw=hunter2 x": "pw=[REDACTED] x", "pass=hunter2 x": "pass=[REDACTED] x",
+                 "passphrase=hunter2 x": "passphrase=[REDACTED] x",
+                 "API_KEY = hunter2 x": "API_KEY = [REDACTED] x",
+                 'api_key = "hunter 2" x': 'api_key = [REDACTED] x',
+                 "api_key:hunter2 x": "api_key:[REDACTED] x"}
+        for text, want in cases.items():
+            self.assertEqual(redact.redact_string(text), want)
+
+    def test_flags(self) -> None:
+        self.assertEqual(redact.redact_string("mysql --password hunter2 -h db"), "mysql --password [REDACTED] -h db")
+        self.assertEqual(redact.redact_string("x --api-token 'a b' y"), "x --api-token [REDACTED] y")
+        self.assertEqual(redact.redact_string("x --verbose hunter2"), "x --verbose hunter2")
+
+    def test_url_userinfo(self) -> None:
+        got = redact.redact_string("DATABASE_URL=" + "postgres://admin:" + "hunter2" + "@db:5432/x")
+        self.assertEqual(got, "DATABASE_URL=postgres://admin:[REDACTED]@db:5432/x")
+        self.assertEqual(redact.redact_string("git clone https://user@host/x"), "git clone https://user@host/x")
+
+    def test_curl_user(self) -> None:
+        self.assertEqual(redact.redact_string("curl -u admin:hunter2 https://x"), "curl -u [REDACTED] https://x")
+        self.assertEqual(redact.redact_string("curl --user admin:hunter2 x"), "curl --user [REDACTED] x")
+        self.assertEqual(redact.redact_string("git push -u origin main"), "git push -u origin main")
+
+    def test_other_headers(self) -> None:
+        self.assertEqual(redact.redact_string("Cookie: sid=hunter2; a=b\nnext"), "Cookie: [REDACTED]\nnext")
+        self.assertEqual(redact.redact_string('curl -H "X-Api-Key: hunter2" u'), 'curl -H "X-Api-Key: [REDACTED]" u')
+        self.assertEqual(redact.redact_string("set-cookie: sid=hunter2"), "set-cookie: [REDACTED]")
+
+    def test_more_token_formats(self) -> None:
+        jwt = "ey" + "J" + "a" * 10 + ".ey" + "J" + "b" * 10 + "." + "c" * 10
+        tokens = ["sk_" + "live_" + "A1" * 10, "sk_" + "test_" + "A1" * 10, jwt,
+                  "AI" + "za" + "x" * 35, "np" + "m_" + "x" * 36]
+        for tok in tokens:
+            with self.subTest(tok=tok[:7]):
+                self.assertEqual(redact.redact_string(f"see {tok}, ok"), "see [REDACTED], ok")
+
+    def test_adversarial_new_patterns(self) -> None:
+        for text in ["eyJaaaaa-" * 7000, "a://u:" * 10000, "-u " * 20000, "--x " * 15000, "x" * 60000 + " ",
+                     "a" * 30000 + ":" * 30000, "k " * 30000 + "=", "a:" * 30000, "\\" * 60000,
+                     'TOKEN="' + "\\\"" * 30000, "Cookie:" * 9000]:
+            start = time.monotonic()
+            redact.redact_string(text)
+            self.assertLess(time.monotonic() - start, 2.0)
+
     def test_precap(self) -> None:
         got = redact.redact_string("a" * (redact.PRE_CAP + 100))
         self.assertEqual(len(got), redact.PRE_CAP)
@@ -119,6 +168,11 @@ class PrepareTest(unittest.TestCase):
         got_in, _ = redact.prepare({"file_path": "/r/.env.local", "content": "FOO=bar"}, "ok")
         self.assertEqual(got_in, {"file_path": "/r/.env.local", "content": "[REDACTED .env content]"})
 
+    def test_env_variants(self) -> None:
+        for path in ["/r/.envrc", "/r/prod.env", "/r/.env.test"]:
+            got_in, _ = redact.prepare({"file_path": path, "content": "FOO=bar"}, "ok")
+            self.assertEqual(got_in["content"], "[REDACTED .env content]", path)
+
     def test_env_edit(self) -> None:
         got_in, _ = redact.prepare({"file_path": ".env.production", "old_string": "A=1", "new_string": "A=2"}, {})
         self.assertEqual(got_in["old_string"], "[REDACTED .env content]")
@@ -126,7 +180,7 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(got_in["file_path"], ".env.production")
 
     def test_not_env_files(self) -> None:
-        for path in ["/r/.envrc", "/r/env.example", "/r/foo.env", "/r/.environment"]:
+        for path in ["/r/env.example", "/r/.environment", "/r/envfile", "/r/.env.d/x.txt"]:
             got_in, _ = redact.prepare({"file_path": path, "content": "FOO=bar"}, "ok")
             self.assertEqual(got_in["content"], "FOO=bar")
 
