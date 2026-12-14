@@ -32,7 +32,7 @@ def free_port():
 def start_api(binary, port, logpath):
     env = dict(os.environ, ADDR=f"127.0.0.1:{port}")
     with open(logpath, "ab") as log:
-        return subprocess.Popen([binary], env=env, stdout=log, stderr=subprocess.STDOUT)
+        return subprocess.Popen([binary], env=env, cwd=os.path.join(ROOT, "api"), stdout=log, stderr=subprocess.STDOUT)
 
 
 def stop_api(proc):

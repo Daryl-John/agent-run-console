@@ -72,7 +72,7 @@ More: [docs/architecture.md](docs/architecture.md) and [docs/data-model.md](docs
 api/            Go API: runs, steps, event ingest, live stream (SSE)
 web/            React + TypeScript UI (Vite)
 runner/         Python demo runner and tools
-db/migrations/  Postgres schema (used by the API when DATABASE_URL is set)
+db/migrations/  Postgres schema (applied by the API at start when DATABASE_URL is set)
 integrations/   Claude Code hook (Codex is planned)
 infra/          Terraform scaffold, no resources yet
 docs/           Architecture, data model, screens
@@ -108,7 +108,7 @@ cd api && DATABASE_URL='postgres://console:console@localhost:5432/console?sslmod
 
 The log says `store: postgres` (or `store: memory`). If the database can't be reached, the API exits at startup. The compose credentials are for local use only.
 
-The migrations in `db/migrations` are applied only when the compose volume is first created. To apply them to an existing database, run `docker compose down -v` (this deletes its data) or `psql -f db/migrations/<file>` against it.
+The API applies pending migrations from `db/migrations` at start and records them in `schema_migrations`, so start it from `api/`. A database created earlier by the compose initdb mount is baselined: `001_init` is recorded without being run again. If the migrations can't be applied, the API exits with `migrations failed:` and the version and SQLSTATE. Retention of old runs and step inputs and outputs is planned.
 
 SSE fan-out is in-process, so run a single API instance.
 
