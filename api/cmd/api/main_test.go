@@ -51,3 +51,19 @@ func TestOpenStoreErrorsDoNotLeakPassword(t *testing.T) {
 		})
 	}
 }
+
+// The connect-plus-migrate path must stay within the same time bound and keep
+// the password out of its errors.
+func TestMigrateDatabaseErrorsDoNotLeakPassword(t *testing.T) {
+	start := time.Now()
+	err := migrateDatabase(context.Background(), "postgres://u:hunter2xyz@127.0.0.1:1/x")
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if time.Since(start) > 8*time.Second {
+		t.Fatalf("took too long: %v", time.Since(start))
+	}
+	if strings.Contains(err.Error(), "hunter2xyz") {
+		t.Fatalf("error leaks the password: %v", err)
+	}
+}

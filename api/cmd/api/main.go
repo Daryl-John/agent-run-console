@@ -4,12 +4,16 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Daryl-John/agent-run-console/api/internal/httpapi"
+	"github.com/Daryl-John/agent-run-console/api/internal/migrate"
 	"github.com/Daryl-John/agent-run-console/api/internal/runs"
 )
 
@@ -25,11 +29,15 @@ func newServer(addr string, h http.Handler) *http.Server {
 }
 
 // openStore returns the in-memory store when databaseURL is empty, otherwise a
-// Postgres store. The error never carries the driver's message: pgx parse and
-// connect errors can echo the connection string, password included.
+// Postgres store, after applying pending migrations. The error never carries the
+// driver's message: pgx parse and connect errors can echo the connection string,
+// password included.
 func openStore(ctx context.Context, databaseURL string) (runs.Store, func(), error) {
 	if databaseURL == "" {
 		return runs.NewMemStore(), func() {}, nil
+	}
+	if err := migrateDatabase(ctx, databaseURL); err != nil {
+		return nil, nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -38,6 +46,27 @@ func openStore(ctx context.Context, databaseURL string) (runs.Store, func(), err
 		return nil, nil, errors.New("cannot connect to database (DATABASE_URL): check that the URL is valid and the server is reachable")
 	}
 	return pg, pg.Close, nil
+}
+
+// migrationsDir is relative to the working directory, which is api/.
+const migrationsDir = "../db/migrations"
+
+// migrateDatabase applies pending migrations on a short-lived connection, so the
+// store's pool stays untouched. Like openStore, its errors carry no driver text.
+func migrateDatabase(ctx context.Context, databaseURL string) error {
+	connectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	conn, err := pgx.Connect(connectCtx, databaseURL)
+	if err != nil {
+		return errors.New("cannot connect to database (DATABASE_URL): check that the URL is valid and the server is reachable")
+	}
+	defer conn.Close(context.WithoutCancel(ctx))
+	migrateCtx, cancelMigrate := context.WithTimeout(ctx, 60*time.Second)
+	defer cancelMigrate()
+	if err := migrate.Apply(migrateCtx, conn, migrationsDir); err != nil {
+		return fmt.Errorf("migrations failed: %w", err)
+	}
+	return nil
 }
 
 func main() {

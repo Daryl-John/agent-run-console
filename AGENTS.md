@@ -9,7 +9,7 @@ api/            Go API (net/http, in-memory or Postgres store, SSE)   module: gi
 web/            React + TypeScript + Vite UI
 runner/         Python demo runner and tools (standard library only)
 integrations/   Claude Code PostToolUse hook (standard library only)
-db/migrations/  Postgres schema (used by the API when DATABASE_URL is set)
+db/migrations/  Postgres schema (applied by the API at start when DATABASE_URL is set)
 infra/          Terraform scaffold (no resources yet)
 docs/           Architecture, data model, screens
 factory/        Factory config; checks.sh is the gate
@@ -37,7 +37,7 @@ Use `npm ci`, not `npm install`: the lockfile is committed. A fresh git worktree
 # API on :8080 (override with ADDR=:18080). Runs live in memory and vanish on restart.
 cd api && go run ./cmd/api
 
-# Same, on Postgres: `docker compose up -d db`, then set DATABASE_URL. Startup fails fast if it can't connect.
+# Same, on Postgres: `docker compose up -d db`, then set DATABASE_URL. The API applies pending db/migrations at start (so run it from api/), and fails fast if it can't connect or migrate.
 cd api && DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable' go run ./cmd/api
 
 # Postgres tests: skipped unless TEST_DATABASE_URL points at a separate test database (see README).

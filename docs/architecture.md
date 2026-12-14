@@ -13,7 +13,7 @@
 
 ## Storage
 
-The API persists runs and steps to Postgres when `DATABASE_URL` is set, and otherwise keeps them in memory. SSE fan-out is in-process, so running multiple API instances is not supported (cross-process fan-out is planned).
+The API persists runs and steps to Postgres when `DATABASE_URL` is set, applying pending migrations from `db/migrations` at start, and otherwise keeps them in memory. SSE fan-out is in-process, so running multiple API instances is not supported (cross-process fan-out is planned).
 
 ## How a run flows
 
