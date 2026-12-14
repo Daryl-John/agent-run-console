@@ -21,6 +21,20 @@ Add this to `.claude/settings.json` in a repo (or `~/.claude/settings.json` for 
 
 Each Claude Code session becomes a run with source `claude_code`, tagged with the repo and branch. Tool inputs and outputs are only sent if you set `CONSOLE_LOG_IO=1`. Set `CONSOLE_API` if the console isn't on `localhost:8080`.
 
+### Reliability
+
+- The hook always exits 0 and prints nothing, even on bad input or when the console is down, so it never blocks Claude Code.
+- If the console has forgotten the cached run (for example after an API restart), the hook creates a new run, updates the cache and retries the event once. Any other failure is ignored.
+- The run id is cached in `arc-claude-<uid>/<session>.id` under the temp dir. The directory is created with mode 0700 and refused if it is a symlink or not yours. Files are written with mode 0600 through a temp file and `os.replace`, and symlinks are never followed.
+- `latency_ms` is always 0 because the PostToolUse payload carries no timing data.
+- Only PostToolUse is handled. Stop and PostToolUseFailure events are planned, not handled yet.
+
+Test the hook against a stub API (standard library only):
+
+```bash
+python3 integrations/claude-code/test_post_tool_use.py
+```
+
 ## OpenTelemetry (roadmap step 5)
 
 Claude Code can export events and traces over OpenTelemetry. The plan is an OTLP receiver in front of the API that maps sessions to runs and tool spans to steps, so the hook becomes optional. See Anthropic's [monitoring docs](https://code.claude.com/docs/en/monitoring-usage).
