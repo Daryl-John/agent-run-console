@@ -5,10 +5,22 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/Daryl-John/agent-run-console/api/internal/httpapi"
 	"github.com/Daryl-John/agent-run-console/api/internal/runs"
 )
+
+func newServer(addr string, h http.Handler) *http.Server {
+	// No WriteTimeout: it would cut off SSE streams.
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+}
 
 func main() {
 	addr := os.Getenv("ADDR")
@@ -17,5 +29,5 @@ func main() {
 	}
 	handler := httpapi.New(runs.NewMemStore())
 	log.Printf("agent-run-console api listening on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, handler))
+	log.Fatal(newServer(addr, handler).ListenAndServe())
 }
