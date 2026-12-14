@@ -24,7 +24,7 @@ func do(t *testing.T, h http.Handler, method, path, body string) *httptest.Respo
 }
 
 func TestRunLifecycle(t *testing.T) {
-	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore(), nil)
 
 	rec := do(t, h, "POST", "/api/runs", `{"task":"Triage support ticket","model":"mock"}`)
 	if rec.Code != http.StatusCreated {
@@ -52,7 +52,7 @@ func TestRunLifecycle(t *testing.T) {
 }
 
 func TestValidation(t *testing.T) {
-	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore(), nil)
 	if rec := do(t, h, "POST", "/api/runs", `{"task":""}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("want 400, got %d", rec.Code)
 	}
@@ -70,7 +70,7 @@ func newRunID(t *testing.T, h http.Handler) string {
 }
 
 func TestStatusCodes(t *testing.T) {
-	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore(), nil)
 	id := newRunID(t, h)
 	finished := newRunID(t, h)
 	do(t, h, "POST", "/api/runs/"+finished+"/finish", `{"status":"passed"}`)
@@ -118,7 +118,7 @@ func TestStatusCodes(t *testing.T) {
 }
 
 func TestSecondFinishKeepsRun(t *testing.T) {
-	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore(), nil)
 	id := newRunID(t, h)
 	if rec := do(t, h, "POST", "/api/runs/"+id+"/finish", `{"status":"passed"}`); rec.Code != 200 {
 		t.Fatalf("first finish: %d", rec.Code)
@@ -140,7 +140,7 @@ type errStore struct{ runs.Store }
 func (errStore) Get(string) (runs.Run, error) { return runs.Run{}, errors.New("boom") }
 
 func TestUnexpectedErrorIs500(t *testing.T) {
-	h := New(errStore{runs.NewMemStore()}, prompts.NewMemStore())
+	h := New(errStore{runs.NewMemStore()}, prompts.NewMemStore(), nil)
 	if rec := do(t, h, "GET", "/api/runs/x", ""); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("want 500, got %d", rec.Code)
 	}
@@ -148,7 +148,7 @@ func TestUnexpectedErrorIs500(t *testing.T) {
 
 func TestStreamSurvivesReadTimeout(t *testing.T) {
 	store := runs.NewMemStore()
-	ts := httptest.NewUnstartedServer(New(store, prompts.NewMemStore()))
+	ts := httptest.NewUnstartedServer(New(store, prompts.NewMemStore(), nil))
 	ts.Config.ReadTimeout = 200 * time.Millisecond
 	ts.Start()
 	defer ts.Close()
@@ -176,7 +176,7 @@ func TestStreamSurvivesReadTimeout(t *testing.T) {
 	t.Fatalf("no step event received: %v", sc.Err())
 }
 func TestPromptLifecycle(t *testing.T) {
-	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore(), nil)
 
 	rec := do(t, h, "POST", "/api/prompts", `{"name":"n","task":"t"}`)
 	if rec.Code != http.StatusCreated {
@@ -221,7 +221,7 @@ func TestPromptLifecycle(t *testing.T) {
 }
 
 func TestPromptEmptyListIsArray(t *testing.T) {
-	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore(), nil)
 	rec := do(t, h, "GET", "/api/prompts", "")
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
@@ -230,9 +230,9 @@ func TestPromptEmptyListIsArray(t *testing.T) {
 
 func TestPromptBatchesWithData(t *testing.T) {
 	ps := prompts.NewMemStore()
-	h := New(runs.NewMemStore(), ps)
+	h := New(runs.NewMemStore(), ps, nil)
 	p, _ := ps.Create(prompts.Prompt{Name: "n", Task: "t"})
-	b, _ := ps.CreateBatch(p.ID)
+	b, _ := ps.CreateBatch(p.ID, []string{"r1"})
 	rec := do(t, h, "GET", "/api/prompts/"+p.ID+"/batches", "")
 	var got []prompts.Batch
 	_ = json.Unmarshal(rec.Body.Bytes(), &got)
@@ -242,7 +242,7 @@ func TestPromptBatchesWithData(t *testing.T) {
 }
 
 func TestPromptValidation(t *testing.T) {
-	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore(), nil)
 	p, _ := json.Marshal(map[string]string{"name": strings.Repeat("a", 201), "task": "t"})
 	for _, body := range []string{
 		`{`, `{"name":"","task":"t"}`, `{"name":" ","task":"t"}`,
@@ -261,7 +261,7 @@ func TestPromptValidation(t *testing.T) {
 }
 
 func TestPromptNotFound(t *testing.T) {
-	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore(), nil)
 	for _, c := range [][2]string{
 		{"GET", "/api/prompts/nope"},
 		{"PUT", "/api/prompts/nope"},
@@ -275,7 +275,7 @@ func TestPromptNotFound(t *testing.T) {
 }
 
 func TestPromptBodyTooLarge(t *testing.T) {
-	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore(), nil)
 	body := `{"name":"n","task":"` + strings.Repeat("a", 1<<20) + `"}`
 	if rec := do(t, h, "POST", "/api/prompts", body); rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("want 413, got %d", rec.Code)
@@ -289,7 +289,7 @@ func (errPromptStore) Get(string) (prompts.Prompt, error) {
 }
 
 func TestPromptUnexpectedErrorIs500(t *testing.T) {
-	h := New(runs.NewMemStore(), errPromptStore{prompts.NewMemStore()})
+	h := New(runs.NewMemStore(), errPromptStore{prompts.NewMemStore()}, nil)
 	if rec := do(t, h, "GET", "/api/prompts/x", ""); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("want 500, got %d", rec.Code)
 	}

@@ -6,6 +6,7 @@ Guide for coding agents and contributors. Read `factory/PROJECT.md` for what is 
 
 ```
 api/            Go API (net/http, in-memory or Postgres store, SSE)   module: github.com/Daryl-John/agent-run-console/api
+                api/internal/launch starts runner processes from POST /api/launch: it starts host processes, so it is a security hot spot
 web/            React + TypeScript + Vite UI
 runner/         Python demo runner and tools (standard library only)
 integrations/   Claude Code PostToolUse hook (standard library only)

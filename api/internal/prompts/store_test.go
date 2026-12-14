@@ -2,6 +2,7 @@ package prompts
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -91,8 +92,8 @@ func promptStoreSuite(t *testing.T, newStore func(t *testing.T) PromptStore) {
 		s := newStore(t)
 		p, _ := s.Create(Prompt{Name: "n", Task: "t"})
 		other, _ := s.Create(Prompt{Name: "o", Task: "t"})
-		_, _ = s.CreateBatch(p.ID)
-		_, _ = s.CreateBatch(other.ID)
+		_, _ = s.CreateBatch(p.ID, nil)
+		_, _ = s.CreateBatch(other.ID, nil)
 		if err := s.Delete(p.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -115,14 +116,22 @@ func promptStoreSuite(t *testing.T, newStore func(t *testing.T) PromptStore) {
 	t.Run("CreateBatch", func(t *testing.T) {
 		s := newStore(t)
 		p, _ := s.Create(Prompt{Name: "n", Task: "t"})
-		b, err := s.CreateBatch(p.ID)
+		ids := []string{"r1", "r2"}
+		b, err := s.CreateBatch(p.ID, ids)
 		if err != nil {
 			t.Fatal(err)
+		}
+		ids[0] = "changed"
+		if got, _ := s.ListBatches(p.ID); len(got) != 1 || !reflect.DeepEqual(got[0].RunIDs, []string{"r1", "r2"}) {
+			t.Errorf("run ids = %+v, want a copy of [r1 r2]", got)
+		}
+		if nb, _ := s.CreateBatch(p.ID, nil); nb.RunIDs == nil {
+			t.Error("RunIDs must be an empty array, not nil")
 		}
 		if len(b.ID) != 36 || b.PromptID != p.ID || b.CreatedAt.IsZero() || b.CreatedAt.Location() != time.UTC {
 			t.Fatalf("unexpected batch %+v", b)
 		}
-		if _, err := s.CreateBatch("nope"); !errors.Is(err, ErrNotFound) {
+		if _, err := s.CreateBatch("nope", nil); !errors.Is(err, ErrNotFound) {
 			t.Errorf("err = %v, want ErrNotFound", err)
 		}
 	})
@@ -133,9 +142,9 @@ func promptStoreSuite(t *testing.T, newStore func(t *testing.T) PromptStore) {
 		if err != nil || got == nil || len(got) != 0 {
 			t.Fatalf("empty list = %#v, %v", got, err)
 		}
-		b1, _ := s.CreateBatch(p.ID)
+		b1, _ := s.CreateBatch(p.ID, nil)
 		time.Sleep(2 * time.Millisecond)
-		b2, _ := s.CreateBatch(p.ID)
+		b2, _ := s.CreateBatch(p.ID, nil)
 		got, _ = s.ListBatches(p.ID)
 		if len(got) != 2 || got[0].ID != b2.ID || got[1].ID != b1.ID {
 			t.Fatalf("want newest first, got %+v", got)
@@ -157,7 +166,7 @@ func TestMemStoreConcurrent(t *testing.T) {
 			if _, err := s.Create(Prompt{Name: "n", Task: "t"}); err != nil {
 				t.Error(err)
 			}
-			if _, err := s.CreateBatch(p.ID); err != nil {
+			if _, err := s.CreateBatch(p.ID, nil); err != nil {
 				t.Error(err)
 			}
 			_, _ = s.List()
