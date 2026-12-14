@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Restart smoke test: run the mock runner against the API on Postgres, restart the API, and
+check that the run and its steps persisted. Needs DATABASE_URL and Go. Standard library only.
+
+The script never prints DATABASE_URL. The API does not log it either.
+"""
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class Fail(Exception):
+    pass
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def start_api(binary, port, logpath):
+    env = dict(os.environ, ADDR=f"127.0.0.1:{port}")
+    with open(logpath, "ab") as log:
+        return subprocess.Popen([binary], env=env, stdout=log, stderr=subprocess.STDOUT)
+
+
+def stop_api(proc):
+    if proc is None or proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+def http_get(url):
+    with urllib.request.urlopen(url, timeout=5) as r:
+        return r.read().decode()
+
+
+def wait_healthy(proc, base, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise Fail("API exited before it became healthy")
+        try:
+            if http_get(base + "/healthz").strip() == "ok":
+                return
+        except (urllib.error.URLError, OSError):
+            pass
+        time.sleep(0.2)
+    raise Fail(f"API not healthy after {timeout}s")
+
+
+def fetch_run(base, run_id):
+    try:
+        return json.loads(http_get(f"{base}/api/runs/{run_id}"))
+    except urllib.error.HTTPError as e:
+        raise Fail(f"GET run {run_id} returned HTTP {e.code}")
+
+
+def summary(run):
+    return {
+        "id": run.get("id"),
+        "status": run.get("status"),
+        "steps": [(s.get("seq"), s.get("kind"), s.get("name")) for s in run.get("steps") or []],
+    }
+
+
+def main():
+    if not os.environ.get("DATABASE_URL"):
+        raise Fail("DATABASE_URL is not set")
+    tmp = tempfile.mkdtemp(prefix="smoke-")
+    proc = None
+    logpath = os.path.join(tmp, "api.log")
+    try:
+        binary = os.path.join(tmp, "api")
+        build = subprocess.run(["go", "build", "-o", binary, "./cmd/api"], cwd=os.path.join(ROOT, "api"),
+                               capture_output=True, text=True)
+        if build.returncode != 0:
+            raise Fail("go build failed: " + build.stderr.strip())
+        port = free_port()
+        base = f"http://127.0.0.1:{port}"
+        proc = start_api(binary, port, logpath)
+        wait_healthy(proc, base)
+
+        res = subprocess.run([sys.executable, os.path.join(ROOT, "runner", "runner.py"), "--provider", "mock"],
+                             env=dict(os.environ, CONSOLE_API=base), capture_output=True, text=True, timeout=120)
+        if res.returncode != 0:
+            raise Fail(f"runner exited {res.returncode}: {res.stderr.strip()}")
+        m = re.search(r"run (\S+) started", res.stdout)
+        if not m:
+            raise Fail("runner did not print 'run <id> started'")
+        run_id = m.group(1)
+
+        before = fetch_run(base, run_id)
+        if before.get("status") != "passed":
+            raise Fail(f"run status is {before.get('status')!r}, want 'passed'")
+        seqs = [s.get("seq") for s in before.get("steps") or []]
+        if not seqs:
+            raise Fail("run has no steps")
+        if any(b <= a for a, b in zip(seqs, seqs[1:])):
+            raise Fail(f"step seq values are not strictly increasing: {seqs}")
+
+        stop_api(proc)
+        proc = start_api(binary, port, logpath)
+        wait_healthy(proc, base)
+
+        after = fetch_run(base, run_id)
+        if summary(after) != summary(before):
+            raise Fail("run or steps differ after the API restart")
+        print(f"smoke ok: run {run_id} with {len(seqs)} steps survived an API restart")
+    except Fail:
+        if os.path.exists(logpath):
+            with open(logpath, errors="replace") as f:
+                sys.stderr.write("--- API log ---\n" + f.read())
+        raise
+    finally:
+        stop_api(proc)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Fail as e:
+        print(f"smoke FAILED: {e}", file=sys.stderr)
+        sys.exit(1)
+    except subprocess.TimeoutExpired:
+        print("smoke FAILED: runner timed out", file=sys.stderr)
+        sys.exit(1)
