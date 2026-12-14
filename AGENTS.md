@@ -48,7 +48,7 @@ When you start a server to test something, use the port the factory gave you, an
 
 ## Conventions
 
-- **API:** handlers in `api/internal/httpapi`, store in `api/internal/runs`. Validate input in the handler or store and return 400 for bad input, 404 for a missing run, 500 for anything else. Any new `Store` method needs a test. Keep the `Store` interface Postgres-ready: do not add methods that only make sense in memory.
+- **API:** handlers in `api/internal/httpapi`, store in `api/internal/runs`. Validate input in the handler or store and return 400 for bad input (validation errors wrap `runs.ErrInvalid`), 404 for a missing run, 409 for finishing an already finished run, 413 for a body over 1 MiB, 500 for anything else. Any new `Store` method needs a test. Keep the `Store` interface Postgres-ready: do not add methods that only make sense in memory.
 - **Tests:** Go tests use `httptest`; run with `-race`. There are no Python or web tests yet; add them with new behavior where you can.
 - **UI:** strict TypeScript, no `any`, no component library. API types and fetch helpers live in `web/src/api.ts`. Every screen needs loading, empty and error states.
 - **Python:** standard library only (no pip dependencies) in `runner/` and `integrations/`.

@@ -7,13 +7,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
 
 // ErrNotFound is returned when a run does not exist.
 var ErrNotFound = errors.New("run not found")
+
+// ErrInvalid is wrapped by every validation error.
+var ErrInvalid = errors.New("invalid input")
+
+// ErrAlreadyFinished is returned when a run that is no longer running is finished again.
+var ErrAlreadyFinished = errors.New("run already finished")
 
 // Run is one agent session: a task worked by one model from one source.
 type Run struct {
@@ -75,10 +83,15 @@ func newID() string {
 
 func (m *MemStore) Create(r Run) (Run, error) {
 	if r.Task == "" || r.Model == "" {
-		return Run{}, errors.New("task and model are required")
+		return Run{}, fmt.Errorf("%w: task and model are required", ErrInvalid)
 	}
 	if r.Source == "" {
 		r.Source = "console"
+	}
+	switch r.Source {
+	case "console", "claude_code", "codex":
+	default:
+		return Run{}, fmt.Errorf("%w: source must be one of console, claude_code, codex", ErrInvalid)
 	}
 	r.ID = newID()
 	r.Status = "running"
@@ -120,7 +133,13 @@ func (m *MemStore) List(source string) ([]Run, error) {
 
 func (m *MemStore) AppendStep(id string, s Step) (Step, error) {
 	if s.Kind != "model" && s.Kind != "tool" {
-		return Step{}, errors.New(`kind must be "model" or "tool"`)
+		return Step{}, fmt.Errorf(`%w: kind must be "model" or "tool"`, ErrInvalid)
+	}
+	if strings.TrimSpace(s.Name) == "" {
+		return Step{}, fmt.Errorf("%w: name is required", ErrInvalid)
+	}
+	if s.LatencyMS < 0 {
+		return Step{}, fmt.Errorf("%w: latency_ms must be >= 0", ErrInvalid)
 	}
 	m.mu.Lock()
 	r, ok := m.runs[id]
@@ -139,17 +158,24 @@ func (m *MemStore) AppendStep(id string, s Step) (Step, error) {
 		select {
 		case ch <- s:
 		default: // slow subscriber: drop rather than block ingest
+			log.Printf("dropped step for slow subscriber: run %s seq %d", id, s.Seq)
 		}
 	}
 	return s, nil
 }
 
 func (m *MemStore) Finish(id, status, evalResult string) (Run, error) {
+	if status != "passed" && status != "failed" && status != "done" {
+		return Run{}, fmt.Errorf("%w: status must be one of passed, failed, done", ErrInvalid)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.runs[id]
 	if !ok {
 		return Run{}, ErrNotFound
+	}
+	if r.Status != "running" {
+		return Run{}, ErrAlreadyFinished
 	}
 	now := time.Now().UTC()
 	r.Status, r.EvalResult, r.EndedAt = status, evalResult, &now
@@ -167,6 +193,9 @@ func (m *MemStore) Subscribe(id string) (<-chan Step, func()) {
 	return ch, func() {
 		m.mu.Lock()
 		delete(m.subs[id], ch)
+		if len(m.subs[id]) == 0 {
+			delete(m.subs, id)
+		}
 		m.mu.Unlock()
 	}
 }
