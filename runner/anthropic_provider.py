@@ -77,10 +77,11 @@ def _describe(exc: Exception) -> str:
 
 
 def _run_tool(post, run_id: str, block: dict) -> dict:
-    name, args = block["name"], block["input"]
+    name, args, tool_id = block.get("name", "?"), block.get("input", {}), block.get("id")
     start = time.monotonic()
     result, error = None, None
     try:
+        name, args, tool_id = block["name"], block["input"], block["id"]
         if name not in TOOLS:
             raise KeyError(f"unknown tool {name}")
         result = TOOLS[name](**args)
@@ -92,8 +93,8 @@ def _run_tool(post, run_id: str, block: dict) -> dict:
         **({"error": error} if error else {}),
     })
     if error:
-        return {"type": "tool_result", "tool_use_id": block["id"], "content": error, "is_error": True}
-    return {"type": "tool_result", "tool_use_id": block["id"], "content": json.dumps(result)}
+        return {"type": "tool_result", "tool_use_id": tool_id, "content": error, "is_error": True}
+    return {"type": "tool_result", "tool_use_id": tool_id, "content": json.dumps(result)}
 
 
 def run_loop(post, run_id: str, task: str, model: str, api_key: str,

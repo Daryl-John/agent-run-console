@@ -20,8 +20,8 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | Postgres store | built | Used when `DATABASE_URL` is set. SSE fan-out is single-process |
 | Live step stream (SSE) | built | `GET /api/runs/{id}/stream` |
 | Run detail screen | built | Run list, summary cards, timeline, step input and output |
-| Python runner (`mock`, `ollama` and `anthropic` providers) | built | Demo tools with fake data; `mock` and `ollama` run a script and report every run as passed, `anthropic` runs a model-driven tool loop |
-| Claude Code `PostToolUse` hook | built | Sends tool name, repo and branch; inputs and outputs only with `CONSOLE_LOG_IO=1` |
+| Python runner (`mock`, `ollama` and `anthropic` providers) | built | Demo tools with fake data. `mock` and `ollama` run a script and finish each run as passed or failed: step errors, the turn cap and optional `--expect-contains` / `--expect-file` checks decide. `anthropic` runs a model-driven tool loop |
+| Claude Code hooks (`SessionStart`, `PostToolUse`, `SessionEnd`) | built | Session start opens the run and session end finishes it as `done`; each tool call sends tool name, repo and branch; inputs and outputs only with `CONSOLE_LOG_IO=1` |
 | Compare screen | planned | Placeholder in the UI |
 | Evals screen | planned | Placeholder in the UI |
 | Replay / rerun with another model | planned | |
@@ -31,12 +31,12 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | OpenTelemetry ingest | planned | |
 | Codex integration | planned | The Source filter lists Codex, but nothing sends Codex runs yet |
 | AWS infrastructure | planned | Terraform scaffold, no resources |
-| Public demo and deploy | planned | CI runs vet, the race-enabled Go tests (including the Postgres tests, against a `postgres:16` service), a restart smoke test (`runner/smoke.py`), `npm ci` and the web build, py_compile and the hook unit tests. It does not deploy |
+| Public demo and deploy | planned | CI runs vet, the race-enabled Go tests (including the Postgres tests, against a `postgres:16` service), a restart smoke test (`runner/smoke.py`), `npm ci` and the web build, py_compile and the hook and runner unit tests. It does not deploy |
 
 ## Runs come from
 
 - **The built-in runner:** a small agent runner with demo tools that return fake data. It uses a scripted loop with the `mock` model or a local model through Ollama, or a model-driven tool loop with Anthropic. OpenAI and MCP are planned.
-- **Claude Code:** through the `PostToolUse` hook. OpenTelemetry export is planned.
+- **Claude Code:** through the `SessionStart`, `PostToolUse` and `SessionEnd` hooks. OpenTelemetry export is planned.
 - **Codex:** planned.
 
 ## Screens
@@ -57,7 +57,7 @@ Planned parts are labelled "planned" in the diagram.
 flowchart TB
   UI["React UI"] --> API["Go API<br/>in-memory or Postgres store, SSE"]
   Runner["Agent runner<br/>mock, Ollama or Anthropic"] --> API
-  CC["Claude Code<br/>PostToolUse hook"] --> API
+  CC["Claude Code<br/>session hooks"] --> API
   API -. "when DATABASE_URL is set" .-> DB[("Postgres")]
   Runner -. planned .-> Models["Hosted OpenAI and MCP proxy<br/>planned"]
   CX["Codex<br/>planned"] -.-> API
@@ -94,7 +94,12 @@ Run each command in its own terminal, from the repo root.
 
 # 3. A demo run with the mock model (no API keys needed)
 python3 runner/runner.py --task "Triage support ticket" --provider mock
+
+# ...with a check: the run fails unless the final answer contains the text
+python3 runner/runner.py --provider mock --expect-contains "(mock)"
 ```
+
+The runner also takes `--expect-file PATH` (the file must exist when the run ends) and `--max-turns N` (cap on model calls, default 10). A run passes only if no step errored and every check holds; the reason is recorded as a last `eval_check` step. `get_customer` times out at random on purpose, so some demo runs fail.
 
 `ADDR` sets the API listen address (default `:8080`). `CONSOLE_API` sets the API address for the runner and hook. The UI's proxy target is fixed at `localhost:8080`.
 
@@ -151,7 +156,7 @@ The model is `--model`, else `ANTHROPIC_MODEL`, else the default `claude-sonnet-
 
 ## Privacy
 
-The Claude Code hook sends only the tool name, repo and branch. Tool inputs and outputs are sent only when `CONSOLE_LOG_IO=1`. Runs are kept in memory on your machine, or in your local Postgres if you set `DATABASE_URL`. A public deployment is planned; don't point one at work sessions.
+The Claude Code hooks send only the tool name, repo and branch, plus run creation at session start and a `done` finish at session end. Tool inputs and outputs are sent only when `CONSOLE_LOG_IO=1`. Runs are kept in memory on your machine, or in your local Postgres if you set `DATABASE_URL`. A public deployment is planned; don't point one at work sessions.
 
 ## License
 

@@ -85,6 +85,14 @@ def create_run(cache: str) -> str:
     return run["id"]
 
 
+def session_key(event: object) -> str | None:
+    """The session id from a hook event, or None when the event is not a JSON object."""
+    if not isinstance(event, dict):
+        return None
+    session = event.get("session_id")
+    return session if isinstance(session, str) else "none"
+
+
 def send(session: str, step: dict) -> None:
     cache = cache_path(session)
     run_id = read_cache(cache) or create_run(cache)
@@ -99,14 +107,14 @@ def send(session: str, step: dict) -> None:
 
 def main() -> None:
     event = json.load(sys.stdin)
-    if not isinstance(event, dict):
+    session = session_key(event)
+    if session is None:
         return
-    session = event.get("session_id")
     step = {"kind": "tool", "name": event.get("tool_name", "unknown"), "latency_ms": 0}
     if LOG_IO:
         step["input"] = event.get("tool_input")
         step["output"] = event.get("tool_response")
-    send(session if isinstance(session, str) else "none", step)
+    send(session, step)
 
 
 if __name__ == "__main__":

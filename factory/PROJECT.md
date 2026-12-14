@@ -3,7 +3,7 @@
 The factory agents read the section that matches their job. Keep each short.
 
 ## Product
-Agent Run Console: an open-source console for recording, replaying and comparing AI agent runs. Every model call and tool call becomes a step on a timeline. Runs come from three sources (`runs.source`): `console` (the built-in Python runner), `claude_code` (a PostToolUse hook) and `codex`.
+Agent Run Console: an open-source console for recording, replaying and comparing AI agent runs. Every model call and tool call becomes a step on a timeline. Runs come from three sources (`runs.source`): `console` (the built-in Python runner), `claude_code` (session hooks) and `codex`.
 
 Stack: Go API (`net/http`, SSE, in-memory store by default or a Postgres store when `DATABASE_URL` is set) in `api/`; React + TypeScript + Vite UI in `web/`; Python runner in `runner/`; Postgres schema in `db/migrations/`; Terraform in `infra/terraform/`; Claude Code hook in `integrations/claude-code/`.
 
@@ -11,7 +11,7 @@ Built today: the API (with an optional Postgres store, selected by `DATABASE_URL
 
 ## Security hot spots
 - The ingest endpoints (`POST /api/runs`, `/events`, `/finish`) have no auth. Do not widen what they accept or expose them publicly without adding auth.
-- `integrations/claude-code/post_tool_use.py`: nothing may be sent beyond tool name, repo and branch unless `CONSOLE_LOG_IO=1`. It must never block Claude Code (always exit 0, short timeouts). The session-id cache file lives in a shared temp dir; check path safety and permissions.
+- `integrations/claude-code/*.py` (the hooks): nothing may be sent beyond tool name, repo and branch unless `CONSOLE_LOG_IO=1`. The only other calls are the lifecycle ones: run creation (`session_start.py`) and the `{"status":"done"}` finish (`session_end.py`). It must never block Claude Code (always exit 0, short timeouts). The session-id cache file lives in a shared temp dir; check path safety and permissions.
 - Tool inputs and outputs can contain secrets and personal data. Check any change that stores, logs or displays them.
 - SQL: the Postgres store (`api/internal/runs/pgstore.go`) is built: all queries must stay parameterized.
 - CORS and any new HTTP listener settings; request body size limits.

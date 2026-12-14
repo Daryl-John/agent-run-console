@@ -77,6 +77,13 @@ class Loop(unittest.TestCase):
             r = self.sent[i][0]["messages"][-1]["content"][0]
             self.assertTrue(r["is_error"])
 
+    def test_malformed_tool_use_block(self):
+        bad = {"content": [{"type": "tool_use", "id": "toolu_9"}], "stop_reason": "tool_use", "usage": usage()}
+        steps = self.run_loop([bad, end_turn()])
+        self.assertTrue(self.ok)
+        self.assertIn("error", steps[1])
+        self.assertTrue(self.sent[1][0]["messages"][-1]["content"][0]["is_error"])
+
     def test_d_api_errors(self):
         for code in (500, 401):
             steps = self.run_loop([http_error(code, "boom")])
