@@ -5,15 +5,15 @@
 | Component | Tech | Status | Job |
 | --- | --- | --- | --- |
 | UI | React, TypeScript, Vite | built (Run detail); Compare and Evals are planned placeholders | Run list, timeline, step inspector |
-| API | Go (`net/http`) | built; in-memory store by default, Postgres when `DATABASE_URL` is set | Store runs and steps, ingest events, stream them to the UI over SSE |
-| Database | Postgres | built for runs and steps, used when `DATABASE_URL` is set | Runs and steps today. Eval cases and results are planned |
+| API | Go (`net/http`) | built; in-memory store by default, Postgres when `DATABASE_URL` is set | Store prompts, batches, runs and steps, ingest events, stream them to the UI over SSE |
+| Database | Postgres | built for prompts, batches, runs and steps, used when `DATABASE_URL` is set | Prompts, batches, runs and steps today. Eval cases and results are planned |
 | Runner | Python | built (`mock`, `ollama` and `anthropic`) | Runs a scripted loop (`mock`, `ollama`) or a model-driven tool loop (`anthropic`) over local demo tools, posting each step as an event |
 | MCP proxy | Python | planned | Sit in front of any MCP server and record every tool call |
 | Infra | Terraform, AWS | planned | Scaffold with no resources. Planned: ECS Fargate (API, runner), RDS Postgres, S3 + CloudFront (UI) |
 
 ## Storage
 
-The API persists runs and steps to Postgres when `DATABASE_URL` is set, applying pending migrations from `db/migrations` at start, and otherwise keeps them in memory. SSE fan-out is in-process, so running multiple API instances is not supported (cross-process fan-out is planned).
+The API persists prompts, batches, runs and steps to Postgres when `DATABASE_URL` is set, applying pending migrations from `db/migrations` at start, and otherwise keeps them in memory. SSE fan-out is in-process, so running multiple API instances is not supported (cross-process fan-out is planned).
 
 ## How a run flows
 

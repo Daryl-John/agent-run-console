@@ -9,7 +9,7 @@ An open-source console for watching AI agent runs on your own machine. Replaying
 When an agent does something odd, you want to see exactly what it did, step by step.
 
 - Every model call and tool call a run makes becomes a step on a live timeline, with its input, output, latency, tokens and errors.
-- Everything runs locally. Runs are kept in memory by default, so they are lost when the API restarts. Set `DATABASE_URL` to keep them in Postgres.
+- Everything runs locally. Runs and prompts are kept in memory by default, so they are lost when the API restarts. Set `DATABASE_URL` to keep them in Postgres.
 - Rerunning a task with another model, side-by-side comparison and a small eval suite are planned.
 
 ## Status
@@ -22,7 +22,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | Run detail screen | built | Run list, summary cards, timeline, step input and output |
 | Python runner (`mock`, `ollama` and `anthropic` providers) | built | Demo tools with fake data. `mock` and `ollama` run a script and finish each run as passed or failed: step errors, the turn cap and optional `--expect-contains` / `--expect-file` checks decide. `anthropic` runs a model-driven tool loop |
 | Claude Code hooks (`SessionStart`, `UserPromptSubmit`, `PostToolUse`, `SessionEnd`) | built | Session start opens the run and session end finishes it as `done`; each tool call sends tool name, repo and branch; inputs and outputs, and user prompts (as `user_prompt` steps), only with `CONSOLE_LOG_IO=1`, redacted (best-effort) and truncated, see the [hook README](integrations/claude-code/README.md#inputs-and-outputs-console_log_io1) |
-| Saved prompts API (`/api/prompts`) | built | In memory only, lost on restart; Postgres store, batch launch and Prompts screen planned |
+| Saved prompts API (`/api/prompts`) | built | Persisted in Postgres when `DATABASE_URL` is set, otherwise in memory and lost on restart; batch launch and Prompts screen planned |
 | Compare screen | planned | Placeholder in the UI |
 | Evals screen | planned | Placeholder in the UI |
 | Replay / rerun with another model | planned | |
@@ -106,7 +106,7 @@ The runner also takes `--expect-file PATH` (the file must exist when the run end
 
 ### Postgres
 
-The API keeps runs in memory unless `DATABASE_URL` is set. To persist them in Postgres:
+The API keeps runs, steps, prompts and batches in memory unless `DATABASE_URL` is set. To persist them in Postgres:
 
 ```bash
 docker compose up -d db
@@ -123,12 +123,12 @@ To run the Postgres tests, create a separate database and point `TEST_DATABASE_U
 
 ```bash
 docker compose exec db psql -U console -c 'CREATE DATABASE console_test'
-cd api && TEST_DATABASE_URL='postgres://console:console@localhost:5432/console_test?sslmode=disable' go test -race -count=1 ./internal/runs/
+cd api && TEST_DATABASE_URL='postgres://console:console@localhost:5432/console_test?sslmode=disable' go test -race -count=1 ./internal/runs/ ./internal/prompts/
 ```
 
 Set `REQUIRE_POSTGRES_TESTS=1` to make a missing `TEST_DATABASE_URL` fail the Postgres tests instead of skipping them. CI sets it.
 
-To check that runs survive an API restart, run the smoke test. It builds the API, runs the mock runner, restarts the API and compares the run before and after:
+To check that runs and a saved prompt survive an API restart, run the smoke test. It builds the API, runs the mock runner, saves a prompt, restarts the API and compares the run and the prompt before and after:
 
 ```bash
 DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable' python3 runner/smoke.py
@@ -157,7 +157,7 @@ The model is `--model`, else `ANTHROPIC_MODEL`, else the default `claude-sonnet-
 
 ## Privacy
 
-The Claude Code hooks send only the tool name, repo and branch, plus run creation at session start and a `done` finish at session end. Tool inputs and outputs are sent only when `CONSOLE_LOG_IO=1`, and then they are redacted (best-effort, so a secret can slip through) and truncated to 8192 characters; see the [hook README](integrations/claude-code/README.md#inputs-and-outputs-console_log_io1). With `CONSOLE_LOG_IO=1`, your prompts are also sent (redacted best-effort and truncated to 8192 characters), and redaction is weaker for free-text prompts; see [Prompts](integrations/claude-code/README.md#prompts-userpromptsubmit-console_log_io1). Runs are kept in memory on your machine, or in your local Postgres if you set `DATABASE_URL`. A public deployment is planned; don't point one at work sessions.
+The Claude Code hooks send only the tool name, repo and branch, plus run creation at session start and a `done` finish at session end. Tool inputs and outputs are sent only when `CONSOLE_LOG_IO=1`, and then they are redacted (best-effort, so a secret can slip through) and truncated to 8192 characters; see the [hook README](integrations/claude-code/README.md#inputs-and-outputs-console_log_io1). With `CONSOLE_LOG_IO=1`, your prompts are also sent (redacted best-effort and truncated to 8192 characters), and redaction is weaker for free-text prompts; see [Prompts](integrations/claude-code/README.md#prompts-userpromptsubmit-console_log_io1). Runs and prompts are kept in memory on your machine, or in your local Postgres if you set `DATABASE_URL`. A public deployment is planned; don't point one at work sessions.
 
 ## License
 

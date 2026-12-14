@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Restart smoke test: run the mock runner against the API on Postgres, restart the API, and
-check that the run's status, eval result and steps are the same before and after the restart,
-whether the run passed or failed. Needs DATABASE_URL and Go. Standard library only.
+check that the run's status, eval result and steps, and a saved prompt, are the same before and
+after the restart, whether the run passed or failed. Needs DATABASE_URL and Go. Standard library only.
 
 The script never prints DATABASE_URL. The API does not log it either.
 """
@@ -102,6 +102,34 @@ def diff_runs(before, after):
     return None
 
 
+PROMPT_BODY = {"name": "smoke prompt", "task": "Check that prompts survive a restart"}
+
+
+def post_prompt(base):
+    req = urllib.request.Request(base + "/api/prompts", data=json.dumps(PROMPT_BODY).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        raise Fail(f"POST prompt returned HTTP {e.code}")
+
+
+def fetch_prompt(base, prompt_id):
+    try:
+        return json.loads(http_get(f"{base}/api/prompts/{prompt_id}"))
+    except urllib.error.HTTPError as e:
+        raise Fail(f"GET prompt {prompt_id} returned HTTP {e.code}")
+
+
+def diff_prompts(before, after):
+    """Return a message naming the first field that differs between two prompts, or None."""
+    for field in ("id", "name", "task", "created_at", "updated_at"):
+        if before.get(field) != after.get(field):
+            return f"prompt {field} before={before.get(field)!r} after={after.get(field)!r}"
+    return None
+
+
 def main():
     if not os.environ.get("DATABASE_URL"):
         raise Fail("DATABASE_URL is not set")
@@ -128,6 +156,7 @@ def main():
             raise Fail("runner did not print 'run <id> started'")
         run_id = m.group(1)
 
+        prompt = post_prompt(base)
         before = fetch_run(base, run_id)
         check_finished(before)
         seqs = [s.get("seq") for s in before.get("steps") or []]
@@ -144,7 +173,10 @@ def main():
         diff = diff_runs(before, after)
         if diff:
             raise Fail(diff)
-        print(f"smoke ok: run {run_id} ({before['status']}, {len(seqs)} steps) survived an API restart")
+        diff = diff_prompts(prompt, fetch_prompt(base, prompt.get("id")))
+        if diff:
+            raise Fail(diff)
+        print(f"smoke ok: run {run_id} ({before['status']}, {len(seqs)} steps) and prompt {prompt['id']} survived an API restart")
     except Fail:
         if os.path.exists(logpath):
             with open(logpath, errors="replace") as f:

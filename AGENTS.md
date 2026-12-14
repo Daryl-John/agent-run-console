@@ -34,16 +34,16 @@ Use `npm ci`, not `npm install`: the lockfile is committed. A fresh git worktree
 ## Run it locally
 
 ```bash
-# API on :8080 (override with ADDR=:18080). Runs live in memory and vanish on restart.
+# API on :8080 (override with ADDR=:18080). Runs and prompts live in memory and vanish on restart.
 cd api && go run ./cmd/api
 
 # Same, on Postgres: `docker compose up -d db`, then set DATABASE_URL. The API applies pending db/migrations at start (so run it from api/), and fails fast if it can't connect or migrate.
 cd api && DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable' go run ./cmd/api
 
 # Postgres tests: skipped unless TEST_DATABASE_URL points at a separate test database (see README).
-cd api && TEST_DATABASE_URL='postgres://console:console@localhost:5432/console_test?sslmode=disable' go test -race -count=1 ./internal/runs/
+cd api && TEST_DATABASE_URL='postgres://console:console@localhost:5432/console_test?sslmode=disable' go test -race -count=1 ./internal/runs/ ./internal/prompts/
 
-# Smoke test: builds the API, runs the mock runner on Postgres, restarts the API, checks the run persisted.
+# Smoke test: builds the API, runs the mock runner on Postgres, restarts the API, checks the run and a saved prompt persisted.
 docker compose up -d db
 DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable' python3 runner/smoke.py
 
@@ -60,7 +60,7 @@ When you start a server to test something, use the port the factory gave you, an
 
 ## Conventions
 
-- **API:** handlers in `api/internal/httpapi`, store in `api/internal/runs`. Validate input in the handler or store and return 400 for bad input (validation errors wrap `runs.ErrInvalid`), 404 for a missing run, 409 for finishing an already finished run, 413 for a body over 1 MiB, 500 for anything else. Any new `Store` method needs a test. Keep the `Store` interface Postgres-ready: do not add methods that only make sense in memory. `MemStore` and `PGStore` are the two `Store` implementations. They share validation (`validate.go`) and in-process SSE fan-out (`fanout.go`). Add new `Store` behaviour to the shared suite `runStoreSuite` so both run it. `PGStore` uses parameterised SQL only and never returns raw database errors. Never put the password from `DATABASE_URL` in an error or a log line. Prompt storage lives in `api/internal/prompts` (`PromptStore`, separate from `runs.Store`); add new `PromptStore` behaviour to `promptStoreSuite`. In that package 404 means a missing prompt.
+- **API:** handlers in `api/internal/httpapi`, store in `api/internal/runs`. Validate input in the handler or store and return 400 for bad input (validation errors wrap `runs.ErrInvalid`), 404 for a missing run, 409 for finishing an already finished run, 413 for a body over 1 MiB, 500 for anything else. Any new `Store` method needs a test. Keep the `Store` interface Postgres-ready: do not add methods that only make sense in memory. `MemStore` and `PGStore` are the two `Store` implementations. They share validation (`validate.go`) and in-process SSE fan-out (`fanout.go`). Add new `Store` behaviour to the shared suite `runStoreSuite` so both run it. `PGStore` uses parameterised SQL only and never returns raw database errors. Never put the password from `DATABASE_URL` in an error or a log line. Prompt storage lives in `api/internal/prompts` (`PromptStore`, separate from `runs.Store`); add new `PromptStore` behaviour to `promptStoreSuite`. In that package 404 means a missing prompt. `MemStore` and `PGStore` are the two `PromptStore` implementations, and `promptStoreSuite` runs against both. `prompts.PGStore` follows the same rules as `runs.PGStore`: parameterised SQL only, and no raw database errors.
 - **Tests:** Go tests use `httptest`; run with `-race`. Python has standard-library `unittest` tests for the hook in `integrations/claude-code/test_post_tool_use.py` and the runner in `runner/test_runner.py` and `runner/test_anthropic_provider.py` (stubbed HTTP, no network or key) (run with the discover command above, or `python3 integrations/claude-code/test_post_tool_use.py`); web tests use Vitest with jsdom and Testing Library, live next to the component as `*.test.tsx`, use explicit imports from `vitest` with no globals, and run with `cd web && npm test`. Add tests with new behavior where you can.
 - **UI:** strict TypeScript, no `any`, no component library. API types and fetch helpers live in `web/src/api.ts`. Every screen needs loading, empty and error states.
 - **Python:** standard library only (no pip dependencies) in `runner/` and `integrations/`.
