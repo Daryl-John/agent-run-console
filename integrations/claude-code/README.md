@@ -47,7 +47,7 @@ What is redacted:
 - `KEY=value` pairs, optionally after `export `, also written `KEY = value` or `KEY:value` (no space after the colon). The key is an identifier whose name contains, in any case, `TOKEN`, `SECRET`, `KEY`, `PASSWORD`, `PASSWD`, `PASS`, `PWD`, `PW`, `CREDENTIAL`, `AUTH` or `PRIVATE`. The value can be single-quoted or double-quoted (backslash-escaped quotes inside are handled) or unquoted (up to whitespace). It becomes `KEY=[REDACTED]`. `PWD=/path` is redacted too.
 - Command-line flags whose name contains one of those words, with the value after a space: `--password hunter2` becomes `--password [REDACTED]`. (`--password=...` is the `KEY=value` case.)
 - `Authorization:` headers (any case, any scheme). The rest of the line, or up to a closing quote such as in `curl -H "Authorization: Bearer x"`, becomes `Authorization: [REDACTED]`. `Cookie:`, `Set-Cookie:`, `X-Api-Key:` and `X-Auth-Token:` headers are handled the same way and keep their name.
-- URL passwords: in `scheme://user:password@host` the password becomes `[REDACTED]`.
+- URL passwords: in `scheme://user:password@host` the text after the first `:` up to the first `@` becomes `[REDACTED]`, when the password has no `@` or `/` in it.
 - `curl -u user:password` and `--user user:password` (a `-u` value without a colon is left alone).
 - Token prefixes, replaced whole with `[REDACTED]`: `sk-ant-` and `sk-` (20+ chars of `A-Za-z0-9_-`), `sk_live_` and `sk_test_` (10+ alphanumerics), `ghp_` `gho_` `ghu_` `ghs_` `ghr_` (20+ alphanumerics), `github_pat_` (20+ of `A-Za-z0-9_`), `xoxa-` `xoxb-` `xoxp-` `xoxr-` (10+ of `A-Za-z0-9-`), `AKIA` plus exactly 16 of `0-9A-Z`, `glpat-` (20+ of `A-Za-z0-9_-`), `AIza` plus 35 of `A-Za-z0-9_-`, `npm_` (20+ alphanumerics), and JWTs (`eyJ....eyJ....signature`). A token glued to a letter or digit before it is not matched.
 - PEM private keys: `-----BEGIN ... PRIVATE KEY-----` through the matching END line (or to the end of the string if there is none) becomes `[REDACTED PRIVATE KEY]`.
@@ -61,12 +61,16 @@ Not covered:
 
 - Secrets with no known prefix and no secret-looking key name.
 - Secrets split across lines or encoded (base64, URL-encoded, hex).
-- Secret-looking JSON keys such as `{"password": "..."}`: the value is sent as is unless its text matches a pattern above.
+- Secret-looking JSON keys such as `{"password": "..."}` or `{"Authorization": "Bearer ..."}`: the value is sent as is unless its text matches a pattern above.
 - `KEY: value` YAML-style pairs with a space after the colon.
 - A bare `Bearer <token>` without an `Authorization:` header.
 - Secret files other than the env files above, for example `credentials.json`, `*.pem` files read by path, `~/.aws/credentials` and `.npmrc`.
 - `.env` contents reached by other tools (`Bash cat .env`, Grep, MultiEdit, NotebookEdit), or by a path key other than `file_path`.
-- Passwords in URLs without a scheme, or in forms other than `user:password@`; `-u`/`--user` values without a colon.
+- URL passwords that contain `@` or `/` (`postgres://u:p@ss...@host` leaves `@ss...@host` in the output), passwords in URLs without a scheme, and `-u`/`--user` values without a colon.
+- Password flags written as `mysql -p<secret>`, `mysql -p <secret>` or `sshpass -p <secret>`, and `curl -uadmin:<secret>` with the value glued to `-u`.
+- A space before the colon or equals sign in the colon forms: `Authorization : x`, `Cookie : x`, `API_KEY : v` and `API_KEY :v` are not redacted. (`KEY = value` with spaces around `=` is.)
+- Env-style files whose name differs in case or form: `.ENV` and `.flaskenv` are not treated as env files.
+- Unquoted `KEY=value` values stop at whitespace, so a value continued on the next line is not redacted.
 - Dict keys and `file_path`/`filePath` values (see above).
 - Anything in the first 8192 characters that matches none of the patterns.
 
