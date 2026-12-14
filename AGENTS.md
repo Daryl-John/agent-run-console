@@ -5,11 +5,11 @@ Guide for coding agents and contributors. Read `factory/PROJECT.md` for what is 
 ## Layout
 
 ```
-api/            Go API (net/http, in-memory store, SSE)   module: github.com/Daryl-John/agent-run-console/api
+api/            Go API (net/http, in-memory or Postgres store, SSE)   module: github.com/Daryl-John/agent-run-console/api
 web/            React + TypeScript + Vite UI
 runner/         Python demo runner and tools (standard library only)
 integrations/   Claude Code PostToolUse hook (standard library only)
-db/migrations/  Postgres schema (not used by the API yet)
+db/migrations/  Postgres schema (used by the API when DATABASE_URL is set)
 infra/          Terraform scaffold (no resources yet)
 docs/           Architecture, data model, screens
 factory/        Factory config; checks.sh is the gate
@@ -17,7 +17,7 @@ factory/        Factory config; checks.sh is the gate
 
 ## Fresh checkout
 
-Requirements: Go 1.22+, Node 20+, Python 3.11+. Docker is optional and not used by the API yet.
+Requirements: Go 1.22+, Node 20+, Python 3.11+. Docker is optional: it only provides the local Postgres, which the API uses when `DATABASE_URL` is set.
 
 ```bash
 (cd api && go vet ./... && go test -race -count=1 ./...)
@@ -36,6 +36,12 @@ Use `npm ci`, not `npm install`: the lockfile is committed. A fresh git worktree
 # API on :8080 (override with ADDR=:18080). Runs live in memory and vanish on restart.
 cd api && go run ./cmd/api
 
+# Same, on Postgres: `docker compose up -d db`, then set DATABASE_URL. Startup fails fast if it can't connect.
+cd api && DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable' go run ./cmd/api
+
+# Postgres tests: skipped unless TEST_DATABASE_URL points at a separate test database (see README).
+cd api && TEST_DATABASE_URL='postgres://console:console@localhost:5432/console_test?sslmode=disable' go test -race -count=1 ./internal/runs/
+
 # UI on :5173. Vite proxies /api to localhost:8080.
 cd web && npm run dev
 
@@ -49,7 +55,7 @@ When you start a server to test something, use the port the factory gave you, an
 
 ## Conventions
 
-- **API:** handlers in `api/internal/httpapi`, store in `api/internal/runs`. Validate input in the handler or store and return 400 for bad input (validation errors wrap `runs.ErrInvalid`), 404 for a missing run, 409 for finishing an already finished run, 413 for a body over 1 MiB, 500 for anything else. Any new `Store` method needs a test. Keep the `Store` interface Postgres-ready: do not add methods that only make sense in memory.
+- **API:** handlers in `api/internal/httpapi`, store in `api/internal/runs`. Validate input in the handler or store and return 400 for bad input (validation errors wrap `runs.ErrInvalid`), 404 for a missing run, 409 for finishing an already finished run, 413 for a body over 1 MiB, 500 for anything else. Any new `Store` method needs a test. Keep the `Store` interface Postgres-ready: do not add methods that only make sense in memory. `MemStore` and `PGStore` are the two `Store` implementations. They share validation (`validate.go`) and in-process SSE fan-out (`fanout.go`). Add new `Store` behaviour to the shared suite `runStoreSuite` so both run it. `PGStore` uses parameterised SQL only and never returns raw database errors. Never put the password from `DATABASE_URL` in an error or a log line.
 - **Tests:** Go tests use `httptest`; run with `-race`. Python has standard-library `unittest` tests for the hook (run with the discover command above); web tests are planned. Add tests with new behavior where you can.
 - **UI:** strict TypeScript, no `any`, no component library. API types and fetch helpers live in `web/src/api.ts`. Every screen needs loading, empty and error states.
 - **Python:** standard library only (no pip dependencies) in `runner/` and `integrations/`.

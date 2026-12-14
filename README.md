@@ -9,14 +9,15 @@ An open-source console for watching AI agent runs on your own machine. Replaying
 When an agent does something odd, you want to see exactly what it did, step by step.
 
 - Every model call and tool call a run makes becomes a step on a live timeline, with its input, output, latency, tokens and errors.
-- Everything runs locally. Runs are kept in memory, so they are lost when the API restarts.
+- Everything runs locally. Runs are kept in memory by default, so they are lost when the API restarts. Set `DATABASE_URL` to keep them in Postgres.
 - Rerunning a task with another model, side-by-side comparison and a small eval suite are planned.
 
 ## Status
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Go API with in-memory store | built | Runs are lost on restart. No auth. |
+| Go API with in-memory store | built | The default. Runs are lost on restart. No auth. |
+| Postgres store | built | Used when `DATABASE_URL` is set. SSE fan-out is single-process |
 | Live step stream (SSE) | built | `GET /api/runs/{id}/stream` |
 | Run detail screen | built | Run list, summary cards, timeline, step input and output |
 | Python runner (`mock` and `ollama` providers) | built | Scripted demo tools with fake data; the runner reports every run as passed |
@@ -28,7 +29,6 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | MCP proxy and MCP server | planned | |
 | OpenTelemetry ingest | planned | |
 | Codex integration | planned | The Source filter lists Codex, but nothing sends Codex runs yet |
-| Postgres store | planned | Schema exists in `db/migrations/`, unused by the API |
 | AWS infrastructure | planned | Terraform scaffold, no resources |
 | Public demo and deploy | planned | CI only runs vet, test, build and py_compile |
 
@@ -54,10 +54,10 @@ Planned parts are labelled "planned" in the diagram.
 
 ```mermaid
 flowchart TB
-  UI["React UI"] --> API["Go API<br/>in-memory store, SSE"]
+  UI["React UI"] --> API["Go API<br/>in-memory or Postgres store, SSE"]
   Runner["Agent runner<br/>mock or Ollama"] --> API
   CC["Claude Code<br/>PostToolUse hook"] --> API
-  API -. planned .-> DB[("Postgres<br/>planned")]
+  API -. "when DATABASE_URL is set" .-> DB[("Postgres")]
   Runner -. planned .-> Models["Hosted models and MCP proxy<br/>planned"]
   CX["Codex<br/>planned"] -.-> API
   OT["OpenTelemetry ingest<br/>planned"] -.-> API
@@ -72,7 +72,7 @@ More: [docs/architecture.md](docs/architecture.md) and [docs/data-model.md](docs
 api/            Go API: runs, steps, event ingest, live stream (SSE)
 web/            React + TypeScript UI (Vite)
 runner/         Python demo runner and tools
-db/migrations/  Postgres schema (not used by the API yet)
+db/migrations/  Postgres schema (used by the API when DATABASE_URL is set)
 integrations/   Claude Code hook (Codex is planned)
 infra/          Terraform scaffold, no resources yet
 docs/           Architecture, data model, screens
@@ -80,12 +80,12 @@ docs/           Architecture, data model, screens
 
 ## Run it locally
 
-Requirements: Go 1.22+, Node 20+, Python 3.11+. Docker is optional and not used by the API yet.
+Requirements: Go 1.22+, Node 20+, Python 3.11+. Docker is optional: it only provides the local Postgres.
 
 Run each command in its own terminal, from the repo root.
 
 ```bash
-# 1. API (in-memory store)
+# 1. API (in-memory store by default; see Postgres below)
 (cd api && go run ./cmd/api)          # http://localhost:8080
 
 # 2. UI
@@ -97,6 +97,28 @@ python3 runner/runner.py --task "Triage support ticket" --provider mock
 
 `ADDR` sets the API listen address (default `:8080`). `CONSOLE_API` sets the API address for the runner and hook. The UI's proxy target is fixed at `localhost:8080`.
 
+### Postgres
+
+The API keeps runs in memory unless `DATABASE_URL` is set. To persist them in Postgres:
+
+```bash
+docker compose up -d db
+cd api && DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable' go run ./cmd/api
+```
+
+The log says `store: postgres` (or `store: memory`). If the database can't be reached, the API exits at startup. The compose credentials are for local use only.
+
+The migrations in `db/migrations` are applied only when the compose volume is first created. To apply them to an existing database, run `docker compose down -v` (this deletes its data) or `psql -f db/migrations/<file>` against it.
+
+SSE fan-out is in-process, so run a single API instance.
+
+To run the Postgres tests, create a separate database and point `TEST_DATABASE_URL` at it. Each test creates and drops its own `test_*` schema. Without the variable they skip.
+
+```bash
+docker compose exec db psql -U console -c 'CREATE DATABASE console_test'
+cd api && TEST_DATABASE_URL='postgres://console:console@localhost:5432/console_test?sslmode=disable' go test -race -count=1 ./internal/runs/
+```
+
 To use a local model instead, install [Ollama](https://ollama.com), pull a small model, and run with `--provider ollama --model <name>`.
 
 ## Roadmap
@@ -104,14 +126,14 @@ To use a local model instead, install [Ollama](https://ollama.com), pull a small
 1. **Record runs** (built): API stores runs and steps; runner posts events; UI lists runs.
 2. **Live timeline** (built): SSE stream to the UI; step inspector.
 3. **MCP proxy and replay** (planned): log every MCP tool call; rerun a task with another model.
-4. **Cloud** (planned): Postgres, Terraform for AWS (ECS Fargate, RDS, S3 + CloudFront), GitHub Actions deploy, public demo.
+4. **Cloud** (partly built: the Postgres store exists). Planned: Terraform for AWS (ECS Fargate, RDS, S3 + CloudFront), GitHub Actions deploy, public demo.
 5. **Claude Code and Codex** (partly built): the Claude Code hook and the Source filter exist. Planned: OpenTelemetry ingest, Codex, "Claude Code vs Codex" compare preset.
 6. **Evals** (planned): suites, code-based checks, pass/fail matrix.
 7. **Optional** (planned): Helm chart and a Kubernetes deploy path.
 
 ## Privacy
 
-The Claude Code hook sends only the tool name, repo and branch. Tool inputs and outputs are sent only when `CONSOLE_LOG_IO=1`. Runs are kept in memory on your machine. A public deployment is planned; don't point one at work sessions.
+The Claude Code hook sends only the tool name, repo and branch. Tool inputs and outputs are sent only when `CONSOLE_LOG_IO=1`. Runs are kept in memory on your machine, or in your local Postgres if you set `DATABASE_URL`. A public deployment is planned; don't point one at work sessions.
 
 ## License
 

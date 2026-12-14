@@ -5,17 +5,21 @@
 | Component | Tech | Status | Job |
 | --- | --- | --- | --- |
 | UI | React, TypeScript, Vite | built (Run detail); Compare and Evals are planned placeholders | Run list, timeline, step inspector |
-| API | Go (`net/http`) | built, in-memory store only | Store runs and steps in memory, ingest events, stream them to the UI over SSE |
-| Database | Postgres | planned | Runs, steps, eval cases and results. The schema exists but the API does not use it |
+| API | Go (`net/http`) | built; in-memory store by default, Postgres when `DATABASE_URL` is set | Store runs and steps, ingest events, stream them to the UI over SSE |
+| Database | Postgres | built for runs and steps, used when `DATABASE_URL` is set | Runs and steps today. Eval cases and results are planned |
 | Runner | Python | built (`mock` and `ollama`) | Runs a scripted agent loop with local demo tools, posting each step as an event |
 | MCP proxy | Python | planned | Sit in front of any MCP server and record every tool call |
 | Infra | Terraform, AWS | planned | Scaffold with no resources. Planned: ECS Fargate (API, runner), RDS Postgres, S3 + CloudFront (UI) |
+
+## Storage
+
+The API persists runs and steps to Postgres when `DATABASE_URL` is set, and otherwise keeps them in memory. SSE fan-out is in-process, so running multiple API instances is not supported (cross-process fan-out is planned).
 
 ## How a run flows
 
 1. A run starts when the runner or the Claude Code hook creates it (`POST /api/runs`). The UI does not start runs. Codex is planned.
 2. The runner works through the task. After each model call or tool call it posts a step (`POST /api/runs/{id}/events`).
-3. The API saves the step in memory and pushes it to every browser watching that run (`GET /api/runs/{id}/stream`, Server-Sent Events).
+3. The API saves the step (in Postgres when `DATABASE_URL` is set, otherwise in memory) and pushes it to every browser watching that run (`GET /api/runs/{id}/stream`, Server-Sent Events).
 4. When the run ends, the runner reports its own status and eval result (`POST /api/runs/{id}/finish`). The runner always reports `passed` and `pass`. Real eval checks are planned.
 
 ## Model providers
