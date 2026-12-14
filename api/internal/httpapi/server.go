@@ -9,12 +9,13 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Daryl-John/agent-run-console/api/internal/prompts"
 	"github.com/Daryl-John/agent-run-console/api/internal/runs"
 )
 
 // New returns the API's HTTP handler.
-func New(store runs.Store) http.Handler {
-	s := &server{store: store}
+func New(store runs.Store, ps prompts.PromptStore) http.Handler {
+	s := &server{store: store, prompts: ps}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /api/runs", s.listRuns)
@@ -23,10 +24,19 @@ func New(store runs.Store) http.Handler {
 	mux.HandleFunc("POST /api/runs/{id}/events", s.appendStep)
 	mux.HandleFunc("POST /api/runs/{id}/finish", s.finishRun)
 	mux.HandleFunc("GET /api/runs/{id}/stream", s.stream)
+	mux.HandleFunc("POST /api/prompts", s.createPrompt)
+	mux.HandleFunc("GET /api/prompts", s.listPrompts)
+	mux.HandleFunc("GET /api/prompts/{id}", s.getPrompt)
+	mux.HandleFunc("PUT /api/prompts/{id}", s.updatePrompt)
+	mux.HandleFunc("DELETE /api/prompts/{id}", s.deletePrompt)
+	mux.HandleFunc("GET /api/prompts/{id}/batches", s.listBatches)
 	return mux
 }
 
-type server struct{ store runs.Store }
+type server struct {
+	store   runs.Store
+	prompts prompts.PromptStore
+}
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -40,11 +50,11 @@ func writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &tooBig):
 		code = http.StatusRequestEntityTooLarge
-	case errors.Is(err, runs.ErrNotFound):
+	case errors.Is(err, runs.ErrNotFound), errors.Is(err, prompts.ErrNotFound):
 		code = http.StatusNotFound
 	case errors.Is(err, runs.ErrAlreadyFinished):
 		code = http.StatusConflict
-	case errors.Is(err, runs.ErrInvalid):
+	case errors.Is(err, runs.ErrInvalid), errors.Is(err, prompts.ErrInvalid):
 		code = http.StatusBadRequest
 	}
 	writeJSON(w, code, map[string]string{"error": err.Error()})

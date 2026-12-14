@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Daryl-John/agent-run-console/api/internal/prompts"
 	"github.com/Daryl-John/agent-run-console/api/internal/runs"
 )
 
@@ -23,7 +24,7 @@ func do(t *testing.T, h http.Handler, method, path, body string) *httptest.Respo
 }
 
 func TestRunLifecycle(t *testing.T) {
-	h := New(runs.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore())
 
 	rec := do(t, h, "POST", "/api/runs", `{"task":"Triage support ticket","model":"mock"}`)
 	if rec.Code != http.StatusCreated {
@@ -51,7 +52,7 @@ func TestRunLifecycle(t *testing.T) {
 }
 
 func TestValidation(t *testing.T) {
-	h := New(runs.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore())
 	if rec := do(t, h, "POST", "/api/runs", `{"task":""}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("want 400, got %d", rec.Code)
 	}
@@ -69,7 +70,7 @@ func newRunID(t *testing.T, h http.Handler) string {
 }
 
 func TestStatusCodes(t *testing.T) {
-	h := New(runs.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore())
 	id := newRunID(t, h)
 	finished := newRunID(t, h)
 	do(t, h, "POST", "/api/runs/"+finished+"/finish", `{"status":"passed"}`)
@@ -117,7 +118,7 @@ func TestStatusCodes(t *testing.T) {
 }
 
 func TestSecondFinishKeepsRun(t *testing.T) {
-	h := New(runs.NewMemStore())
+	h := New(runs.NewMemStore(), prompts.NewMemStore())
 	id := newRunID(t, h)
 	if rec := do(t, h, "POST", "/api/runs/"+id+"/finish", `{"status":"passed"}`); rec.Code != 200 {
 		t.Fatalf("first finish: %d", rec.Code)
@@ -139,7 +140,7 @@ type errStore struct{ runs.Store }
 func (errStore) Get(string) (runs.Run, error) { return runs.Run{}, errors.New("boom") }
 
 func TestUnexpectedErrorIs500(t *testing.T) {
-	h := New(errStore{runs.NewMemStore()})
+	h := New(errStore{runs.NewMemStore()}, prompts.NewMemStore())
 	if rec := do(t, h, "GET", "/api/runs/x", ""); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("want 500, got %d", rec.Code)
 	}
@@ -147,7 +148,7 @@ func TestUnexpectedErrorIs500(t *testing.T) {
 
 func TestStreamSurvivesReadTimeout(t *testing.T) {
 	store := runs.NewMemStore()
-	ts := httptest.NewUnstartedServer(New(store))
+	ts := httptest.NewUnstartedServer(New(store, prompts.NewMemStore()))
 	ts.Config.ReadTimeout = 200 * time.Millisecond
 	ts.Start()
 	defer ts.Close()
@@ -173,4 +174,123 @@ func TestStreamSurvivesReadTimeout(t *testing.T) {
 		}
 	}
 	t.Fatalf("no step event received: %v", sc.Err())
+}
+func TestPromptLifecycle(t *testing.T) {
+	h := New(runs.NewMemStore(), prompts.NewMemStore())
+
+	rec := do(t, h, "POST", "/api/prompts", `{"name":"n","task":"t"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: got %d %s", rec.Code, rec.Body)
+	}
+	var p prompts.Prompt
+	_ = json.Unmarshal(rec.Body.Bytes(), &p)
+	if len(p.ID) != 36 || p.Name != "n" {
+		t.Fatalf("unexpected prompt %+v", p)
+	}
+
+	rec = do(t, h, "GET", "/api/prompts/"+p.ID, "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), p.ID) {
+		t.Fatalf("get: got %d %s", rec.Code, rec.Body)
+	}
+	var list []prompts.Prompt
+	rec = do(t, h, "GET", "/api/prompts", "")
+	_ = json.Unmarshal(rec.Body.Bytes(), &list)
+	if rec.Code != http.StatusOK || len(list) != 1 || list[0].ID != p.ID {
+		t.Fatalf("list: got %d %s", rec.Code, rec.Body)
+	}
+
+	rec = do(t, h, "PUT", "/api/prompts/"+p.ID, `{"name":"n2","task":"t2"}`)
+	var u prompts.Prompt
+	_ = json.Unmarshal(rec.Body.Bytes(), &u)
+	if rec.Code != http.StatusOK || u.Name != "n2" || u.Task != "t2" || u.ID != p.ID {
+		t.Fatalf("update: got %d %s", rec.Code, rec.Body)
+	}
+
+	rec = do(t, h, "GET", "/api/prompts/"+p.ID+"/batches", "")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("batches: got %d %s", rec.Code, rec.Body)
+	}
+
+	rec = do(t, h, "DELETE", "/api/prompts/"+p.ID, "")
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("delete: got %d %q", rec.Code, rec.Body)
+	}
+	if rec = do(t, h, "GET", "/api/prompts/"+p.ID, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("get after delete: got %d", rec.Code)
+	}
+}
+
+func TestPromptEmptyListIsArray(t *testing.T) {
+	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	rec := do(t, h, "GET", "/api/prompts", "")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestPromptBatchesWithData(t *testing.T) {
+	ps := prompts.NewMemStore()
+	h := New(runs.NewMemStore(), ps)
+	p, _ := ps.Create(prompts.Prompt{Name: "n", Task: "t"})
+	b, _ := ps.CreateBatch(p.ID)
+	rec := do(t, h, "GET", "/api/prompts/"+p.ID+"/batches", "")
+	var got []prompts.Batch
+	_ = json.Unmarshal(rec.Body.Bytes(), &got)
+	if rec.Code != http.StatusOK || len(got) != 1 || got[0].ID != b.ID || got[0].PromptID != p.ID {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestPromptValidation(t *testing.T) {
+	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	p, _ := json.Marshal(map[string]string{"name": strings.Repeat("a", 201), "task": "t"})
+	for _, body := range []string{
+		`{`, `{"name":"","task":"t"}`, `{"name":" ","task":"t"}`,
+		`{"name":"n","task":""}`, `{"name":"n","task":"  "}`, string(p),
+	} {
+		if rec := do(t, h, "POST", "/api/prompts", body); rec.Code != http.StatusBadRequest {
+			t.Errorf("POST %.30s: want 400, got %d", body, rec.Code)
+		}
+	}
+	rec := do(t, h, "POST", "/api/prompts", `{"name":"n","task":"t"}`)
+	var created prompts.Prompt
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if rec := do(t, h, "PUT", "/api/prompts/"+created.ID, `{"name":" ","task":"t"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("PUT: want 400, got %d", rec.Code)
+	}
+}
+
+func TestPromptNotFound(t *testing.T) {
+	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	for _, c := range [][2]string{
+		{"GET", "/api/prompts/nope"},
+		{"PUT", "/api/prompts/nope"},
+		{"DELETE", "/api/prompts/nope"},
+		{"GET", "/api/prompts/nope/batches"},
+	} {
+		if rec := do(t, h, c[0], c[1], `{"name":"n","task":"t"}`); rec.Code != http.StatusNotFound {
+			t.Errorf("%s %s: want 404, got %d", c[0], c[1], rec.Code)
+		}
+	}
+}
+
+func TestPromptBodyTooLarge(t *testing.T) {
+	h := New(runs.NewMemStore(), prompts.NewMemStore())
+	body := `{"name":"n","task":"` + strings.Repeat("a", 1<<20) + `"}`
+	if rec := do(t, h, "POST", "/api/prompts", body); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("want 413, got %d", rec.Code)
+	}
+}
+
+type errPromptStore struct{ prompts.PromptStore }
+
+func (errPromptStore) Get(string) (prompts.Prompt, error) {
+	return prompts.Prompt{}, errors.New("boom")
+}
+
+func TestPromptUnexpectedErrorIs500(t *testing.T) {
+	h := New(runs.NewMemStore(), errPromptStore{prompts.NewMemStore()})
+	if rec := do(t, h, "GET", "/api/prompts/x", ""); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("want 500, got %d", rec.Code)
+	}
 }

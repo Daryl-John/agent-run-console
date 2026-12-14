@@ -129,7 +129,7 @@ func TestApplyFresh(t *testing.T) {
 			t.Errorf("table %s missing", tbl)
 		}
 	}
-	if got := versions(t, conn); !reflect.DeepEqual(got, []string{"001_init"}) {
+	if got := versions(t, conn); !reflect.DeepEqual(got, []string{"001_init", "002_prompts"}) {
 		t.Fatalf("versions = %v", got)
 	}
 }
@@ -175,7 +175,7 @@ func TestApplyBaseline(t *testing.T) {
 	if err := Apply(ctxT(t), conn, realMigrations); err != nil {
 		t.Fatal(err)
 	}
-	if got := versions(t, conn); !reflect.DeepEqual(got, []string{"001_init"}) {
+	if got := versions(t, conn); !reflect.DeepEqual(got, []string{"001_init", "002_prompts"}) {
 		t.Fatalf("versions = %v", got)
 	}
 }
@@ -215,5 +215,49 @@ func TestApplyMissingOrEmptyDir(t *testing.T) {
 	}
 	if tableExists(t, conn, "schema_migrations") {
 		t.Error("nothing should be applied, but schema_migrations was created")
+	}
+}
+
+func TestPromptsSchema(t *testing.T) {
+	conn := newTestConn(t)
+	ctx := ctxT(t)
+	if err := Apply(ctx, conn, realMigrations); err != nil {
+		t.Fatal(err)
+	}
+	for _, tbl := range []string{"prompts", "batches"} {
+		if !tableExists(t, conn, tbl) {
+			t.Errorf("table %s missing", tbl)
+		}
+	}
+	var n int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'runs' AND column_name = 'batch_id'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("runs.batch_id missing: n=%d err=%v", n, err)
+	}
+	const promptID = "11111111-1111-4111-8111-111111111111"
+	const batchID = "22222222-2222-4222-8222-222222222222"
+	const runID = "33333333-3333-4333-8333-333333333333"
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{"INSERT INTO prompts (id, name, task) VALUES ($1, 'n', 't')", []any{promptID}},
+		{"INSERT INTO batches (id, prompt_id) VALUES ($1, $2)", []any{batchID, promptID}},
+		{"INSERT INTO runs (id, task, model, batch_id) VALUES ($1, 't', 'm', $2)", []any{runID, batchID}},
+		{"DELETE FROM prompts WHERE id = $1", []any{promptID}},
+	} {
+		if _, err := conn.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM batches WHERE id = $1", batchID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("batch not cascaded: n=%d err=%v", n, err)
+	}
+	var batch *string
+	if err := conn.QueryRow(ctx, "SELECT batch_id FROM runs WHERE id = $1", runID).Scan(&batch); err != nil {
+		t.Fatalf("run missing after prompt delete: %v", err)
+	}
+	if batch != nil {
+		t.Fatalf("batch_id = %v, want NULL", *batch)
 	}
 }
