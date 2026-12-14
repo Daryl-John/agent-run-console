@@ -1,23 +1,31 @@
 # Screens
 
-The UI has three screens, joined by tabs in the top bar: Runs, Compare and Evals. The top bar also holds the model picker and a New run button.
+The UI has three tabs in the top bar, next to the title: Runs, Compare and Evals. Only Runs is built. Compare and Evals show a "Not built yet" placeholder.
 
-## Run detail (Runs tab)
+## Run detail (Runs tab, built)
 
-- **Run list (left):** search box, then recent runs. Each shows the task, model, status (passed, failed, running) and age. A Source filter (console, Claude Code, Codex) sits above the list.
-- **Header:** task name; model, number of MCP tools, eval result and start time; Replay and "Compare with…" buttons.
-- **Summary cards:** duration, tokens, cost, and steps / errors.
-- **Timeline:** one row per step: type (model call, tool call, error), name, a bar showing when it ran within the run, and its latency. Errors and retries are highlighted.
-- **Step inspector:** for the selected step, the MCP server, a status line, and the input and output as JSON.
+- **Sidebar:** a Source filter (All, Console, Claude Code, Codex), then the run list. Each run shows its task, then source, model and status. With no runs, it says "No runs yet. Start one with the runner." The filter offers Codex, but nothing sends Codex runs yet (planned).
+- **Header:** the task, then source, model, status, and repo@branch when the run has them.
+- **Summary cards:** Duration, Tokens, Steps and Errors, computed from the run's steps.
+- **Timeline:** one row per step: an icon for model or tool call, the name, a bar showing when it ran within the run, and its latency. Steps with an error are marked with the `err` style.
+- **Step panel:** click a step to see "Step N: name", its error if any, and its input and output as JSON.
 
-## Compare
+### Planned for Run detail
+
+Not built: model picker, New run button, search box, run age, MCP tool count, cost card, retry highlighting, Replay and "Compare with…" buttons, and an MCP server and status line in the step panel.
+
+## Compare (planned)
+
+The UI shows a placeholder. Planned design:
 
 - Two pickers, Run A and Run B (usually the same task with different models or sources).
 - A metric table: eval result, duration, tokens, tool calls and errors, cost, and the difference.
 - Each run's steps side by side, with steps that appear in only one run highlighted.
 - Preset: "same task, Claude Code vs Codex".
 
-## Evals
+## Evals (planned)
+
+The UI shows a placeholder. Planned design:
 
 - Suite name, case count and a prompt version picker; a Run eval suite button.
 - One summary card per model: cases passed and average time per case.
