@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Daryl-John/agent-run-console/api/internal/prompts"
 	"github.com/Daryl-John/agent-run-console/api/internal/runs"
 )
 
@@ -21,13 +22,16 @@ func TestNewServerTimeouts(t *testing.T) {
 }
 
 func TestOpenStoreEmptyURLIsMemory(t *testing.T) {
-	store, closeStore, err := openStore(context.Background(), "")
+	store, promptStore, closeStore, err := openStores(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeStore()
 	if _, ok := store.(*runs.MemStore); !ok {
 		t.Fatalf("want *runs.MemStore, got %T", store)
+	}
+	if _, ok := promptStore.(*prompts.MemStore); !ok {
+		t.Fatalf("want *prompts.MemStore, got %T", promptStore)
 	}
 }
 
@@ -38,7 +42,7 @@ func TestOpenStoreErrorsDoNotLeakPassword(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			start := time.Now()
-			_, _, err := openStore(context.Background(), url)
+			_, _, _, err := openStores(context.Background(), url)
 			if err == nil {
 				t.Fatal("want an error")
 			}

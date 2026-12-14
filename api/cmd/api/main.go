@@ -29,31 +29,37 @@ func newServer(addr string, h http.Handler) *http.Server {
 	}
 }
 
-// openStore returns the in-memory store when databaseURL is empty, otherwise a
-// Postgres store, after applying pending migrations. The error never carries the
-// driver's message: pgx parse and connect errors can echo the connection string,
-// password included.
-func openStore(ctx context.Context, databaseURL string) (runs.Store, func(), error) {
+// openStores returns the in-memory stores when databaseURL is empty, otherwise
+// Postgres stores for runs and prompts, after applying pending migrations. The
+// error never carries the driver's message: pgx parse and connect errors can
+// echo the connection string, password included.
+func openStores(ctx context.Context, databaseURL string) (runs.Store, prompts.PromptStore, func(), error) {
 	if databaseURL == "" {
-		return runs.NewMemStore(), func() {}, nil
+		return runs.NewMemStore(), prompts.NewMemStore(), func() {}, nil
 	}
 	if err := migrateDatabase(ctx, databaseURL); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	errConnect := errors.New("cannot connect to database (DATABASE_URL): check that the URL is valid and the server is reachable")
 	pg, err := runs.NewPGStore(ctx, databaseURL)
 	if err != nil {
-		return nil, nil, errors.New("cannot connect to database (DATABASE_URL): check that the URL is valid and the server is reachable")
+		return nil, nil, nil, errConnect
 	}
-	return pg, pg.Close, nil
+	pps, err := prompts.NewPGStore(ctx, databaseURL)
+	if err != nil {
+		pg.Close()
+		return nil, nil, nil, errConnect
+	}
+	return pg, pps, func() { pg.Close(); pps.Close() }, nil
 }
 
 // migrationsDir is relative to the working directory, which is api/.
 const migrationsDir = "../db/migrations"
 
 // migrateDatabase applies pending migrations on a short-lived connection, so the
-// store's pool stays untouched. Like openStore, its errors carry no driver text.
+// store's pool stays untouched. Like openStores, its errors carry no driver text.
 func migrateDatabase(ctx context.Context, databaseURL string) error {
 	connectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -75,7 +81,7 @@ func main() {
 	if addr == "" {
 		addr = ":8080"
 	}
-	store, closeStore, err := openStore(context.Background(), os.Getenv("DATABASE_URL"))
+	store, promptStore, closeStore, err := openStores(context.Background(), os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -84,7 +90,7 @@ func main() {
 	} else {
 		log.Print("store: postgres")
 	}
-	handler := httpapi.New(store, prompts.NewMemStore())
+	handler := httpapi.New(store, promptStore)
 	log.Printf("agent-run-console api listening on %s", addr)
 	err = newServer(addr, handler).ListenAndServe()
 	closeStore()
