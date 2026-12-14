@@ -9,6 +9,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 h1 { font-size: 22px; margin: 0; }
 h2 { font-size: 16px; margin: 0 0 12px; }
 pre { margin: 6px 0 0; padding: 12px; background: #f4f4f5; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
+.value { overflow-wrap: anywhere; }
 
 .topbar { display: flex; align-items: center; gap: 24px; padding: 12px 24px; background: #fff; border-bottom: 1px solid #d4d4d8; }
 .topbar nav { display: flex; gap: 4px; }

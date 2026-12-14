@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Run } from "../api";
+import type { Run, Step } from "../api";
 import RunDetail from "./RunDetail";
 
 interface Reply {
@@ -223,5 +223,110 @@ describe("RunDetail", () => {
 
     latestStream().fire("open", FakeEventSource.OPEN);
     expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+
+  describe("step values and prompts", () => {
+    const makeStep = (seq: number, over: Partial<Step>): Step => ({
+      seq,
+      kind: "tool",
+      name: "Bash",
+      latency_ms: 0,
+      tokens_in: 0,
+      tokens_out: 0,
+      ...over,
+    });
+
+    async function showSteps(steps: Step[]) {
+      const run = makeRun("a", "Run A");
+      route("/api/runs", () => Promise.resolve(okReply([run])));
+      route("/api/runs/a", () => Promise.resolve(okReply(run)));
+      render(<RunDetail />);
+      await advance(0);
+      for (const step of steps) {
+        latestStream().fire("step", FakeEventSource.OPEN, new MessageEvent("step", { data: JSON.stringify(step) }));
+      }
+    }
+
+    const values = () => Array.from(document.querySelectorAll("pre.value")).map((e) => e.textContent);
+    const prompt = (seq: number, input?: unknown) =>
+      makeStep(seq, { kind: "model", name: "user_prompt", input });
+
+    it("renders a string input as plain text", async () => {
+      const text = 'line one\nline two "quoted"';
+      await showSteps([prompt(1, text)]);
+      fireEvent.click(screen.getByRole("button", { name: /Prompt/ }));
+      expect(values()[0]).toBe(text);
+      expect(values()[1]).toBe("—");
+      expect(screen.getByRole("heading", { level: 2, name: "Step 1: Prompt (user_prompt)" })).not.toBeNull();
+    });
+
+    it("keeps pretty-printed JSON for objects", async () => {
+      const obj = { cmd: "ls", args: ["-l"] };
+      await showSteps([makeStep(1, { input: obj })]);
+      fireEvent.click(screen.getByRole("button", { name: /Bash/ }));
+      expect(values()[0]).toBe(JSON.stringify(obj, null, 2));
+    });
+
+    it("decodes a truncated string and keeps the marker on its own line", async () => {
+      const long = "first line\nsecond \"line\" ".repeat(600);
+      const dumped = JSON.stringify(long);
+      const marker = `[truncated: ${dumped.length} chars, showing first 8192]`;
+      await showSteps([prompt(1, `${dumped.slice(0, 8192)}\n${marker}`)]);
+      fireEvent.click(screen.getByRole("button", { name: /Prompt/ }));
+      const text = values()[0] ?? "";
+      expect(text.startsWith("first line\nsecond \"line\" ")).toBe(true);
+      expect(text.endsWith(`\n${marker}`)).toBe(true);
+      expect(text).not.toContain('\\"');
+      expect(text).not.toContain("\\n");
+    });
+
+    it("renders a prefix cut mid-escape", async () => {
+      const marker = "[truncated: 99 chars, showing first 8192]";
+      await showSteps([prompt(1, `"abc\\n\\u00\n${marker}`), prompt(2, `"abc\\\n${marker}`)]);
+      fireEvent.click(screen.getAllByRole("button", { name: /Prompt/ })[0]);
+      expect(values()[0]).toBe(`abc\n\n${marker}`);
+      fireEvent.click(screen.getAllByRole("button", { name: /Prompt/ })[1]);
+      expect(values()[0]).toBe(`abc\n${marker}`);
+    });
+
+    it("renders a long unbroken token in full", async () => {
+      const token = "x".repeat(250);
+      await showSteps([makeStep(1, { input: token })]);
+      fireEvent.click(screen.getByRole("button", { name: /Bash/ }));
+      expect(values()[0]).toBe(token);
+    });
+
+    it("shows a distinct prompt row and counts prompts", async () => {
+      await showSteps([
+        prompt(1, "hi"),
+        makeStep(2, { kind: "model", name: "claude", latency_ms: 1000 }),
+        makeStep(3, {}),
+        makeStep(4, { name: "Read" }),
+      ]);
+      const promptRow = screen.getByRole("button", { name: /Prompt/ });
+      expect(promptRow.textContent).toContain("—");
+      expect(promptRow.textContent).not.toContain("0.0 s");
+      expect(promptRow.textContent).not.toContain("■");
+      expect(screen.getByRole("button", { name: /claude/ }).textContent).toContain("■");
+      expect(screen.getByText("4")).not.toBeNull();
+      expect(screen.getByText("1 prompt")).not.toBeNull();
+    });
+
+    it("pluralises the prompt count and omits it with no prompts", async () => {
+      await showSteps([prompt(1, "a"), prompt(2, "b")]);
+      expect(screen.getByText("2 prompts")).not.toBeNull();
+      cleanup();
+      FakeEventSource.instances = [];
+      await showSteps([makeStep(1, {})]);
+      expect(screen.queryByText(/prompt/)).toBeNull();
+    });
+
+    it("treats a tool step named user_prompt as a tool", async () => {
+      await showSteps([makeStep(1, { name: "user_prompt" })]);
+      const row = screen.getByRole("button", { name: /user_prompt/ });
+      expect(row.textContent).toContain("▲");
+      expect(screen.queryByText("Prompt")).toBeNull();
+      expect(screen.queryByText(/\d prompts?$/)).toBeNull();
+    });
   });
 });
