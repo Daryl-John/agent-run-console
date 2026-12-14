@@ -56,7 +56,7 @@ docs/           Architecture, data model, screens
 Requirements: Go 1.22+, Node 20+, Python 3.11+, and Docker for Postgres.
 
 ```bash
-# 1. API (in-memory store for now)
+# 1. API (in-memory store by default; runs vanish on restart)
 cd api && go run ./cmd/api          # http://localhost:8080
 
 # 2. UI
@@ -64,6 +64,28 @@ cd web && npm install && npm run dev  # http://localhost:5173
 
 # 3. A demo run with the mock model (no API keys needed)
 python3 runner/runner.py --task "Triage support ticket" --provider mock
+```
+
+### Postgres
+
+The API keeps runs in memory unless `DATABASE_URL` is set. To persist them in Postgres:
+
+```bash
+docker compose up -d db
+cd api && DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable' go run ./cmd/api
+```
+
+The log says `store: postgres` (or `store: memory`). If the database can't be reached, the API exits at startup. The compose credentials are for local use only.
+
+The migrations in `db/migrations` are applied only when the compose volume is first created. To apply them to an existing database, run `docker compose down -v` (this deletes its data) or `psql -f db/migrations/<file>` against it.
+
+Live streaming (SSE) fan-out is in-process, so run a single API instance.
+
+To run the Postgres tests, create a separate database and point `TEST_DATABASE_URL` at it. Each test creates and drops its own `test_*` schema. Without the variable they skip.
+
+```bash
+docker compose exec db psql -U console -c 'CREATE DATABASE console_test'
+cd api && TEST_DATABASE_URL='postgres://console:console@localhost:5432/console_test?sslmode=disable' go test -race -count=1 ./internal/runs/
 ```
 
 To use a local model instead, install [Ollama](https://ollama.com), pull a small model, and run with `--provider ollama --model <name>`.

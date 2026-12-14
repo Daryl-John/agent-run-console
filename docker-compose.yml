@@ -1,4 +1,4 @@
-# Local Postgres for when the API moves off the in-memory store.
+# Local Postgres for development. The API uses it when DATABASE_URL is set (see README). Credentials are local-only.
 services:
   db:
     image: postgres:16

@@ -1,6 +1,6 @@
 # Data model
 
-See `db/migrations/001_init.sql` for the schema.
+See `db/migrations/001_init.sql` for the schema. The API reads and writes `runs` and `steps` today (in Postgres when `DATABASE_URL` is set). The `eval_*` tables are planned and not used yet.
 
 | Table | Key fields |
 | --- | --- |

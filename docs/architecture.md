@@ -6,10 +6,14 @@
 | --- | --- | --- |
 | UI | React, TypeScript, Vite | Run list, timeline, compare, evals |
 | API | Go (`net/http`) | Store runs and steps, ingest events, stream them to the UI over SSE |
-| Database | Postgres | Runs, steps, eval cases and results |
+| Database | Postgres | Runs and steps today; eval cases and results (planned) |
 | Runner | Python | Runs an agent loop against a model provider and MCP tools, posting each step as an event |
 | MCP proxy | Python | Sits in front of any MCP server and records every tool call |
 | Infra | Terraform, AWS | ECS Fargate (API, runner), RDS Postgres, S3 + CloudFront (UI) |
+
+## Storage
+
+The API persists runs and steps to Postgres when `DATABASE_URL` is set, and otherwise keeps them in memory. SSE fan-out is in-process, so running multiple API instances is not supported (cross-process fan-out is planned).
 
 ## How a run flows
 
