@@ -53,6 +53,7 @@ jobs:
           node-version: "20"
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - run: npm test
 
   runner:
     runs-on: ubuntu-latest

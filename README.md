@@ -31,7 +31,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | OpenTelemetry ingest | planned | |
 | Codex integration | planned | The Source filter lists Codex, but nothing sends Codex runs yet |
 | AWS infrastructure | planned | Terraform scaffold, no resources |
-| Public demo and deploy | planned | CI runs vet, the race-enabled Go tests (including the Postgres tests, against a `postgres:16` service), a restart smoke test (`runner/smoke.py`), `npm ci` and the web build, py_compile and the hook and runner unit tests. It does not deploy |
+| Public demo and deploy | planned | CI runs vet, the race-enabled Go tests (including the Postgres tests, against a `postgres:16` service), a restart smoke test (`runner/smoke.py`), `npm ci`, the web build and the web tests (`npm test`), py_compile and the hook and runner unit tests. It does not deploy |
 
 ## Runs come from
 
