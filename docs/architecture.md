@@ -20,7 +20,7 @@ The API persists runs and steps to Postgres when `DATABASE_URL` is set, and othe
 1. A run starts when the runner or the Claude Code hook creates it (`POST /api/runs`). The UI does not start runs. Codex is planned.
 2. The runner works through the task. After each model call or tool call it posts a step (`POST /api/runs/{id}/events`).
 3. The API saves the step (in Postgres when `DATABASE_URL` is set, otherwise in memory) and pushes it to every browser watching that run (`GET /api/runs/{id}/stream`, Server-Sent Events).
-4. When the run ends, the runner reports its own status and eval result (`POST /api/runs/{id}/finish`). The runner always reports `passed` and `pass`. Real eval checks are planned.
+4. When the run ends, the runner reports its own status and eval result (`POST /api/runs/{id}/finish`). The runner decides the result: it fails the run if an exception ended it early, the turn cap (`--max-turns`) was reached, any tool step errored, or an `--expect-contains` / `--expect-file` expectation does not hold. Otherwise it passes. It posts the reason as a last `eval_check` step (with `error` set on failure), then finishes with `passed`/`pass` or `failed`/`fail`. Eval suites and the Evals screen are planned.
 
 ## Model providers
 
