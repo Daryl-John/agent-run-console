@@ -1,8 +1,13 @@
 package main
 
 import (
+	"context"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/Daryl-John/agent-run-console/api/internal/runs"
 )
 
 func TestNewServerTimeouts(t *testing.T) {
@@ -12,5 +17,37 @@ func TestNewServerTimeouts(t *testing.T) {
 	}
 	if srv.WriteTimeout != 0 {
 		t.Fatalf("WriteTimeout must be 0 so SSE stays open, got %v", srv.WriteTimeout)
+	}
+}
+
+func TestOpenStoreEmptyURLIsMemory(t *testing.T) {
+	store, closeStore, err := openStore(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeStore()
+	if _, ok := store.(*runs.MemStore); !ok {
+		t.Fatalf("want *runs.MemStore, got %T", store)
+	}
+}
+
+func TestOpenStoreErrorsDoNotLeakPassword(t *testing.T) {
+	for name, url := range map[string]string{
+		"unreachable": "postgres://u:hunter2xyz@127.0.0.1:1/x",
+		"malformed":   "postgres://u:hunter2xyz@127.0.0.1:notaport/x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+			_, _, err := openStore(context.Background(), url)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if time.Since(start) > 8*time.Second {
+				t.Fatalf("took too long: %v", time.Since(start))
+			}
+			if strings.Contains(err.Error(), "hunter2xyz") {
+				t.Fatalf("error leaks the password: %v", err)
+			}
+		})
 	}
 }
