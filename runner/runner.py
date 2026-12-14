@@ -8,6 +8,7 @@ through MCP) replaces the script in roadmap step 3.
 Standard library only, so it runs anywhere:
     python3 runner/runner.py --task "Triage support ticket" --provider mock
     python3 runner/runner.py --provider ollama --model <name>
+    ANTHROPIC_API_KEY=... python3 runner/runner.py --provider anthropic
 """
 
 from __future__ import annotations
@@ -15,9 +16,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import time
 import urllib.request
 
+import anthropic_provider
 from tools import TOOLS
 
 API = os.environ.get("CONSOLE_API", "http://localhost:8080")
@@ -56,7 +59,7 @@ def call_ollama(model: str, prompt: str) -> tuple[str, int, int]:
 
 
 PROVIDERS = {"mock": call_mock, "ollama": call_ollama}
-# Planned: "anthropic" and "openai" (hosted models for the public demo).
+# "anthropic" runs its own tool loop (anthropic_provider.py). Planned: "openai" (hosted models for the public demo).
 
 
 # --- the run -----------------------------------------------------------------
@@ -91,13 +94,32 @@ def tool_step(run_id: str, name: str, args: dict) -> dict:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--task", default="Triage support ticket")
-    p.add_argument("--provider", choices=sorted(PROVIDERS), default="mock")
-    p.add_argument("--model", default="mock")
+    p.add_argument("--provider", choices=sorted([*PROVIDERS, "anthropic"]), default="mock")
+    p.add_argument("--model", default=None)
+    p.add_argument("--max-turns", type=int, default=10,
+                   help="maximum number of model calls (anthropic only; default: %(default)s)")
+    p.add_argument("--max-run-tokens", type=int, default=50000,
+                   help="stop before a model call once input+output tokens reach this; one call can "
+                        "overshoot (anthropic only; default: %(default)s)")
     a = p.parse_args()
+    if a.max_turns < 1 or a.max_run_tokens < 1:
+        p.error("--max-turns and --max-run-tokens must be at least 1")
+    key = os.environ.get("ANTHROPIC_API_KEY", "")
+    if a.provider == "anthropic" and not key:
+        sys.exit("ANTHROPIC_API_KEY is not set; export it to use --provider anthropic")
+    a.model = (anthropic_provider.resolve_model(a.model) if a.provider == "anthropic"
+               else a.model or "mock")
 
     run = post("/api/runs", {"task": a.task, "model": a.model, "source": "console"})
     rid = run["id"]
     print(f"run {rid} started")
+
+    if a.provider == "anthropic":
+        ok = anthropic_provider.run_loop(post, rid, a.task, a.model, key, a.max_turns, a.max_run_tokens)
+        post(f"/api/runs/{rid}/finish", {"status": "passed" if ok else "failed",
+                                         "eval_result": "pass" if ok else "fail"})
+        print(f"run {rid} finished")
+        return
 
     model_step(rid, a.provider, a.model, "Plan next step", f"Task: {a.task}. Which tool first?")
     tickets = tool_step(rid, "search_tickets", {"query": "login error"})
