@@ -11,13 +11,42 @@ jobs:
     defaults:
       run:
         working-directory: api
+    # Throwaway CI-only credentials for a database that lives for this job.
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: ci
+      PGPASSWORD: ci-only-password
+      PGDATABASE: console_ci
+      TEST_DATABASE_URL: postgres://ci:ci-only-password@localhost:5432/console_ci?sslmode=disable
+      DATABASE_URL: postgres://ci:ci-only-password@localhost:5432/console_ci?sslmode=disable
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: console_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d console_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
+      - name: Apply migrations
+        run: for f in ../db/migrations/*.sql; do psql -v ON_ERROR_STOP=1 -f "$f"; done
       - run: go vet ./...
       - run: go test -race -count=1 ./...
+        env:
+          REQUIRE_POSTGRES_TESTS: "1"
+      - name: Smoke test (restart persistence)
+        run: python3 ../runner/smoke.py
 
   web:
     runs-on: ubuntu-latest

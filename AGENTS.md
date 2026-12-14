@@ -27,7 +27,7 @@ python3 -m unittest discover -s integrations/claude-code -p 'test_*.py'
 python3 -m unittest discover -s runner -p 'test_*.py'
 ```
 
-`factory/checks.sh` runs all of the above. Run it before pushing.
+`factory/checks.sh` runs all of the above. Run it before pushing. CI also runs the Postgres suite (with `REQUIRE_POSTGRES_TESTS=1`, so a missing database fails instead of skipping) and the restart smoke test `runner/smoke.py` against a `postgres:16` service. The gate has no database, so it skips the Postgres tests and only compiles `smoke.py`.
 
 Use `npm ci`, not `npm install`: the lockfile is committed. A fresh git worktree has no `web/node_modules`, so install there first.
 
@@ -42,6 +42,10 @@ cd api && DATABASE_URL='postgres://console:console@localhost:5432/console?sslmod
 
 # Postgres tests: skipped unless TEST_DATABASE_URL points at a separate test database (see README).
 cd api && TEST_DATABASE_URL='postgres://console:console@localhost:5432/console_test?sslmode=disable' go test -race -count=1 ./internal/runs/
+
+# Smoke test: builds the API, runs the mock runner on Postgres, restarts the API, checks the run persisted.
+docker compose up -d db
+DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable' python3 runner/smoke.py
 
 # UI on :5173. Vite proxies /api to localhost:8080.
 cd web && npm run dev

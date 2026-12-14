@@ -30,7 +30,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | OpenTelemetry ingest | planned | |
 | Codex integration | planned | The Source filter lists Codex, but nothing sends Codex runs yet |
 | AWS infrastructure | planned | Terraform scaffold, no resources |
-| Public demo and deploy | planned | CI runs vet, the race-enabled Go tests, `npm ci` and the web build, py_compile and the hook and runner unit tests. It does not deploy |
+| Public demo and deploy | planned | CI runs vet, the race-enabled Go tests (including the Postgres tests, against a `postgres:16` service), a restart smoke test (`runner/smoke.py`), `npm ci` and the web build, py_compile and the hook and runner unit tests. It does not deploy |
 
 ## Runs come from
 
@@ -122,6 +122,14 @@ To run the Postgres tests, create a separate database and point `TEST_DATABASE_U
 ```bash
 docker compose exec db psql -U console -c 'CREATE DATABASE console_test'
 cd api && TEST_DATABASE_URL='postgres://console:console@localhost:5432/console_test?sslmode=disable' go test -race -count=1 ./internal/runs/
+```
+
+Set `REQUIRE_POSTGRES_TESTS=1` to make a missing `TEST_DATABASE_URL` fail the Postgres tests instead of skipping them. CI sets it.
+
+To check that runs survive an API restart, run the smoke test. It builds the API, runs the mock runner, restarts the API and compares the run before and after:
+
+```bash
+DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable' python3 runner/smoke.py
 ```
 
 To use a local model instead, install [Ollama](https://ollama.com), pull a small model, and run with `--provider ollama --model <name>`.
