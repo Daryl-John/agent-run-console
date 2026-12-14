@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
+	"time"
 
 	"github.com/Daryl-John/agent-run-console/api/internal/runs"
 )
@@ -33,16 +35,33 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	code := http.StatusBadRequest
-	if errors.Is(err, runs.ErrNotFound) {
+	code := http.StatusInternalServerError
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		code = http.StatusRequestEntityTooLarge
+	case errors.Is(err, runs.ErrNotFound):
 		code = http.StatusNotFound
+	case errors.Is(err, runs.ErrAlreadyFinished):
+		code = http.StatusConflict
+	case errors.Is(err, runs.ErrInvalid):
+		code = http.StatusBadRequest
 	}
 	writeJSON(w, code, map[string]string{"error": err.Error()})
 }
 
-func decode(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
-	return dec.Decode(v)
+// decode reads a JSON body of at most 1 MiB. Errors other than an oversized
+// body wrap runs.ErrInvalid so writeErr maps them to 400.
+func decode(w http.ResponseWriter, r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err := dec.Decode(v); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return err
+		}
+		return fmt.Errorf("%w: %v", runs.ErrInvalid, err)
+	}
+	return nil
 }
 
 func (s *server) listRuns(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +75,7 @@ func (s *server) listRuns(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) createRun(w http.ResponseWriter, r *http.Request) {
 	var in runs.Run
-	if err := decode(r, &in); err != nil {
+	if err := decode(w, r, &in); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -79,7 +98,7 @@ func (s *server) getRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) appendStep(w http.ResponseWriter, r *http.Request) {
 	var in runs.Step
-	if err := decode(r, &in); err != nil {
+	if err := decode(w, r, &in); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -96,7 +115,7 @@ func (s *server) finishRun(w http.ResponseWriter, r *http.Request) {
 		Status     string `json:"status"`
 		EvalResult string `json:"eval_result"`
 	}
-	if err := decode(r, &in); err != nil {
+	if err := decode(w, r, &in); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -116,6 +135,10 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	// The server-wide ReadTimeout would otherwise cancel the request context and end the stream.
+	if err := http.NewResponseController(w).SetReadDeadline(time.Time{}); err != nil {
+		log.Printf("stream: clear read deadline: %v", err)
+	}
 	ch, cancel := s.store.Subscribe(id)
 	defer cancel()
 	run, err := s.store.Get(id)
@@ -125,6 +148,8 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
 	send := func(st runs.Step) {
 		b, _ := json.Marshal(st)
 		fmt.Fprintf(w, "event: step\ndata: %s\n\n", b)
