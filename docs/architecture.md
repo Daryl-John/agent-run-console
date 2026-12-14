@@ -35,7 +35,7 @@ Planned: the public demo uses hosted models, so it works when the laptop is off.
 
 ## Claude Code and Codex
 
-- **Hooks (built):** Claude Code `SessionStart`, `PostToolUse` and `SessionEnd` hooks (see `integrations/claude-code`) open the run, post each tool call with repo and branch tags, and finish the run as `done`.
+- **Hooks (built):** Claude Code `SessionStart`, `UserPromptSubmit`, `PostToolUse` and `SessionEnd` hooks (see `integrations/claude-code`) open the run, post each tool call with repo and branch tags, and finish the run as `done`. With `CONSOLE_LOG_IO=1`, `UserPromptSubmit` posts each prompt as a `user_prompt` model step.
 - **OpenTelemetry (planned):** the API, or a Collector in front of it, would map sessions to runs and tool spans to steps.
 - **Codex (planned):** Codex lifecycle hooks and OpenTelemetry export.
 - **MCP server (planned):** the console registered as an MCP server, so an agent can ask it for recent or failed runs.

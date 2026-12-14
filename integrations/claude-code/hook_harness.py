@@ -20,6 +20,7 @@ DIR = os.path.dirname(os.path.abspath(__file__))
 START = os.path.join(DIR, "session_start.py")
 END = os.path.join(DIR, "session_end.py")
 TOOL = os.path.join(DIR, "post_tool_use.py")
+PROMPT = os.path.join(DIR, "user_prompt_submit.py")
 
 
 class FinishHandler(base.Handler):
@@ -49,9 +50,12 @@ class Harness(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.url = f"http://127.0.0.1:{self.stub.server_address[1]}"
 
-    def run_script(self, script: str, stdin: str, url: str | None = None) -> subprocess.CompletedProcess:
+    def run_script(self, script: str, stdin: str, url: str | None = None,
+                   log_io: str | None = None) -> subprocess.CompletedProcess:
         env = {**os.environ, "TMPDIR": self.tmp, "CONSOLE_API": url or self.url}
         env.pop("CONSOLE_LOG_IO", None)
+        if log_io is not None:
+            env["CONSOLE_LOG_IO"] = log_io
         res = subprocess.run([sys.executable, script], input=stdin, capture_output=True,
                              text=True, env=env, timeout=30)
         self.assertEqual(res.returncode, 0)
