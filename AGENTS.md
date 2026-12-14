@@ -23,6 +23,7 @@ Requirements: Go 1.22+, Node 20+, Python 3.11+. Docker is optional and not used 
 (cd api && go vet ./... && go test -race -count=1 ./...)
 (cd web && npm ci && npm run build)
 python3 -m py_compile runner/*.py integrations/claude-code/*.py
+python3 -m unittest discover -s integrations/claude-code -p 'test_*.py'
 ```
 
 `factory/checks.sh` runs all of the above. Run it before pushing.
@@ -49,7 +50,7 @@ When you start a server to test something, use the port the factory gave you, an
 ## Conventions
 
 - **API:** handlers in `api/internal/httpapi`, store in `api/internal/runs`. Validate input in the handler or store and return 400 for bad input (validation errors wrap `runs.ErrInvalid`), 404 for a missing run, 409 for finishing an already finished run, 413 for a body over 1 MiB, 500 for anything else. Any new `Store` method needs a test. Keep the `Store` interface Postgres-ready: do not add methods that only make sense in memory.
-- **Tests:** Go tests use `httptest`; run with `-race`. There are no Python or web tests yet; add them with new behavior where you can.
+- **Tests:** Go tests use `httptest`; run with `-race`. Python has standard-library `unittest` tests for the hook (run with the discover command above); web tests are planned. Add tests with new behavior where you can.
 - **UI:** strict TypeScript, no `any`, no component library. API types and fetch helpers live in `web/src/api.ts`. Every screen needs loading, empty and error states.
 - **Python:** standard library only (no pip dependencies) in `runner/` and `integrations/`.
 - **Hook:** `integrations/claude-code/post_tool_use.py` must never block Claude Code. It must always exit 0, use short timeouts, and send nothing beyond tool name, repo and branch unless `CONSOLE_LOG_IO=1`.
