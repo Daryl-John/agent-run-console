@@ -1,5 +1,6 @@
-// Package runs holds the run and step model and an in-memory store.
-// A Postgres store with the same interface comes next (see db/migrations).
+// Package runs holds the run and step model and two Store implementations:
+// MemStore (in memory) and PGStore (Postgres, see db/migrations). Both share
+// input validation and in-process SSE fan-out.
 package runs
 
 import (
@@ -7,9 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 )
@@ -65,12 +64,12 @@ type Store interface {
 type MemStore struct {
 	mu   sync.Mutex
 	runs map[string]*Run
-	subs map[string]map[chan Step]struct{}
+	fan  *fanout
 }
 
 // NewMemStore returns an empty in-memory store.
 func NewMemStore() *MemStore {
-	return &MemStore{runs: map[string]*Run{}, subs: map[string]map[chan Step]struct{}{}}
+	return &MemStore{runs: map[string]*Run{}, fan: newFanout()}
 }
 
 func newID() string {
@@ -82,16 +81,9 @@ func newID() string {
 }
 
 func (m *MemStore) Create(r Run) (Run, error) {
-	if r.Task == "" || r.Model == "" {
-		return Run{}, fmt.Errorf("%w: task and model are required", ErrInvalid)
-	}
-	if r.Source == "" {
-		r.Source = "console"
-	}
-	switch r.Source {
-	case "console", "claude_code", "codex":
-	default:
-		return Run{}, fmt.Errorf("%w: source must be one of console, claude_code, codex", ErrInvalid)
+	r, err := validateCreate(r)
+	if err != nil {
+		return Run{}, err
 	}
 	r.ID = newID()
 	r.Status = "running"
@@ -132,14 +124,8 @@ func (m *MemStore) List(source string) ([]Run, error) {
 }
 
 func (m *MemStore) AppendStep(id string, s Step) (Step, error) {
-	if s.Kind != "model" && s.Kind != "tool" {
-		return Step{}, fmt.Errorf(`%w: kind must be "model" or "tool"`, ErrInvalid)
-	}
-	if strings.TrimSpace(s.Name) == "" {
-		return Step{}, fmt.Errorf("%w: name is required", ErrInvalid)
-	}
-	if s.LatencyMS < 0 {
-		return Step{}, fmt.Errorf("%w: latency_ms must be >= 0", ErrInvalid)
+	if err := validateStep(s); err != nil {
+		return Step{}, err
 	}
 	m.mu.Lock()
 	r, ok := m.runs[id]
@@ -149,24 +135,14 @@ func (m *MemStore) AppendStep(id string, s Step) (Step, error) {
 	}
 	s.Seq = len(r.Steps) + 1
 	r.Steps = append(r.Steps, s)
-	subs := make([]chan Step, 0, len(m.subs[id]))
-	for ch := range m.subs[id] {
-		subs = append(subs, ch)
-	}
 	m.mu.Unlock()
-	for _, ch := range subs {
-		select {
-		case ch <- s:
-		default: // slow subscriber: drop rather than block ingest
-			log.Printf("dropped step for slow subscriber: run %s seq %d", id, s.Seq)
-		}
-	}
+	m.fan.publish(id, s)
 	return s, nil
 }
 
 func (m *MemStore) Finish(id, status, evalResult string) (Run, error) {
-	if status != "passed" && status != "failed" && status != "done" {
-		return Run{}, fmt.Errorf("%w: status must be one of passed, failed, done", ErrInvalid)
+	if err := validateFinish(status); err != nil {
+		return Run{}, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -183,19 +159,5 @@ func (m *MemStore) Finish(id, status, evalResult string) (Run, error) {
 }
 
 func (m *MemStore) Subscribe(id string) (<-chan Step, func()) {
-	ch := make(chan Step, 64)
-	m.mu.Lock()
-	if m.subs[id] == nil {
-		m.subs[id] = map[chan Step]struct{}{}
-	}
-	m.subs[id][ch] = struct{}{}
-	m.mu.Unlock()
-	return ch, func() {
-		m.mu.Lock()
-		delete(m.subs[id], ch)
-		if len(m.subs[id]) == 0 {
-			delete(m.subs, id)
-		}
-		m.mu.Unlock()
-	}
+	return m.fan.subscribe(id)
 }
