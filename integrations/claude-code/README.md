@@ -25,6 +25,7 @@ Each Claude Code session becomes a run with source `claude_code`, tagged with th
 
 - The hook always exits 0 and prints nothing, even on bad input or when the console is down, so it never blocks Claude Code.
 - If the console has forgotten the cached run (for example after an API restart), the hook creates a new run, updates the cache and retries the event once. Any other failure is ignored.
+- The run id is cached in `arc-claude-<uid>/<session>.id` under the temp dir. The directory is created with mode 0700 and refused if it is a symlink or not yours. Files are written with mode 0600 through a temp file and `os.replace`, and symlinks are never followed.
 - `latency_ms` is always 0 because the PostToolUse payload carries no timing data.
 - Only PostToolUse is handled. Stop and PostToolUseFailure events are planned, not handled yet.
 
