@@ -17,8 +17,8 @@ It works with three sources of runs:
 | Screen | What it shows |
 | --- | --- |
 | Run detail | Run list, summary metrics, a timeline of model and tool calls, and the selected step's input and output |
-| Compare | Two runs of the same task side by side: metrics, differences, and each run's steps |
-| Evals | Pass/fail for each eval case against each model, with links to the runs |
+| Compare (planned) | Two runs of the same task side by side: metrics, differences, and each run's steps |
+| Evals (planned) | Pass/fail for each eval case against each model, with links to the runs |
 
 Details: [docs/screens.md](docs/screens.md).
 

@@ -7,8 +7,8 @@ type Tab = "runs" | "compare" | "evals";
 
 const tabs: { id: Tab; label: string }[] = [
   { id: "runs", label: "Runs" },
-  { id: "compare", label: "Compare" },
-  { id: "evals", label: "Evals" },
+  { id: "compare", label: "Compare (planned)" },
+  { id: "evals", label: "Evals (planned)" },
 ];
 
 export default function App() {
