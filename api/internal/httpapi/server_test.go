@@ -1,11 +1,15 @@
 package httpapi
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Daryl-John/agent-run-console/api/internal/runs"
 )
@@ -54,4 +58,119 @@ func TestValidation(t *testing.T) {
 	if rec := do(t, h, "GET", "/api/runs/nope", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("want 404, got %d", rec.Code)
 	}
+}
+
+func newRunID(t *testing.T, h http.Handler) string {
+	t.Helper()
+	rec := do(t, h, "POST", "/api/runs", `{"task":"t","model":"m"}`)
+	var run runs.Run
+	_ = json.Unmarshal(rec.Body.Bytes(), &run)
+	return run.ID
+}
+
+func TestStatusCodes(t *testing.T) {
+	h := New(runs.NewMemStore())
+	id := newRunID(t, h)
+	finished := newRunID(t, h)
+	do(t, h, "POST", "/api/runs/"+finished+"/finish", `{"status":"passed"}`)
+	big := `{"task":"` + strings.Repeat("a", 2<<20) + `","model":"m"}`
+
+	cases := []struct {
+		name, method, path, body string
+		want                     int
+		contains                 string
+	}{
+		{"bad source", "POST", "/api/runs", `{"task":"t","model":"m","source":"bogus"}`, 400, "source must be one of console, claude_code, codex"},
+		{"omitted source", "POST", "/api/runs", `{"task":"t","model":"m"}`, 201, `"source":"console"`},
+		{"codex source", "POST", "/api/runs", `{"task":"t","model":"m","source":"codex"}`, 201, ""},
+		{"empty name", "POST", "/api/runs/" + id + "/events", `{"kind":"tool","name":""}`, 400, "name"},
+		{"blank name", "POST", "/api/runs/" + id + "/events", `{"kind":"tool","name":"   "}`, 400, "name"},
+		{"negative latency", "POST", "/api/runs/" + id + "/events", `{"kind":"tool","name":"x","latency_ms":-1}`, 400, "latency_ms"},
+		{"valid step", "POST", "/api/runs/" + id + "/events", `{"kind":"tool","name":"x","latency_ms":0}`, 201, ""},
+		{"finish lol", "POST", "/api/runs/" + id + "/finish", `{"status":"lol"}`, 400, "passed, failed, done"},
+		{"finish empty", "POST", "/api/runs/" + id + "/finish", `{"status":""}`, 400, "status"},
+		{"finish running", "POST", "/api/runs/" + id + "/finish", `{"status":"running"}`, 400, "status"},
+		{"finish already finished", "POST", "/api/runs/" + finished + "/finish", `{"status":"failed"}`, 409, ""},
+		{"finish missing run", "POST", "/api/runs/does-not-exist/finish", `{"status":"passed"}`, 404, ""},
+		{"oversized body", "POST", "/api/runs", big, 413, ""},
+		{"malformed json", "POST", "/api/runs", `{`, 400, ""},
+		{"empty body", "POST", "/api/runs", ``, 400, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec := do(t, h, c.method, c.path, c.body)
+			if rec.Code != c.want {
+				t.Fatalf("want %d, got %d %s", c.want, rec.Code, rec.Body)
+			}
+			if !strings.Contains(rec.Body.String(), c.contains) {
+				t.Fatalf("body %q should contain %q", rec.Body, c.contains)
+			}
+		})
+	}
+
+	// Rejected finishes leave the run running.
+	var got runs.Run
+	_ = json.Unmarshal(do(t, h, "GET", "/api/runs/"+id, "").Body.Bytes(), &got)
+	if got.Status != "running" {
+		t.Fatalf("want running, got %s", got.Status)
+	}
+}
+
+func TestSecondFinishKeepsRun(t *testing.T) {
+	h := New(runs.NewMemStore())
+	id := newRunID(t, h)
+	if rec := do(t, h, "POST", "/api/runs/"+id+"/finish", `{"status":"passed"}`); rec.Code != 200 {
+		t.Fatalf("first finish: %d", rec.Code)
+	}
+	var first runs.Run
+	_ = json.Unmarshal(do(t, h, "GET", "/api/runs/"+id, "").Body.Bytes(), &first)
+	if rec := do(t, h, "POST", "/api/runs/"+id+"/finish", `{"status":"failed"}`); rec.Code != 409 {
+		t.Fatalf("second finish: want 409, got %d", rec.Code)
+	}
+	var second runs.Run
+	_ = json.Unmarshal(do(t, h, "GET", "/api/runs/"+id, "").Body.Bytes(), &second)
+	if second.Status != "passed" || first.EndedAt == nil || !second.EndedAt.Equal(*first.EndedAt) {
+		t.Fatalf("run changed: %+v vs %+v", first, second)
+	}
+}
+
+type errStore struct{ runs.Store }
+
+func (errStore) Get(string) (runs.Run, error) { return runs.Run{}, errors.New("boom") }
+
+func TestUnexpectedErrorIs500(t *testing.T) {
+	h := New(errStore{runs.NewMemStore()})
+	if rec := do(t, h, "GET", "/api/runs/x", ""); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("want 500, got %d", rec.Code)
+	}
+}
+
+func TestStreamSurvivesReadTimeout(t *testing.T) {
+	store := runs.NewMemStore()
+	ts := httptest.NewUnstartedServer(New(store))
+	ts.Config.ReadTimeout = 200 * time.Millisecond
+	ts.Start()
+	defer ts.Close()
+
+	run, _ := store.Create(runs.Run{Task: "t", Model: "m"})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", ts.URL+"/api/runs/"+run.ID+"/stream", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	time.Sleep(500 * time.Millisecond)
+	if _, err := store.AppendStep(run.ID, runs.Step{Kind: "tool", Name: "late"}); err != nil {
+		t.Fatal(err)
+	}
+	sc := bufio.NewScanner(resp.Body)
+	for sc.Scan() {
+		if sc.Text() == "event: step" {
+			return
+		}
+	}
+	t.Fatalf("no step event received: %v", sc.Err())
 }

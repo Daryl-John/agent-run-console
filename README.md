@@ -60,7 +60,7 @@ Requirements: Go 1.22+, Node 20+, Python 3.11+, and Docker for Postgres.
 cd api && go run ./cmd/api          # http://localhost:8080
 
 # 2. UI
-cd web && npm install && npm run dev  # http://localhost:5173
+cd web && npm ci && npm run dev  # http://localhost:5173
 
 # 3. A demo run with the mock model (no API keys needed)
 python3 runner/runner.py --task "Triage support ticket" --provider mock
