@@ -91,6 +91,10 @@ export default function RunDetail() {
     return { ms, tokens, errors };
   }, [steps]);
 
+  // The polled list entry is fresher than `run`, which is fetched once on selection.
+  const live = runs?.find((r) => r.id === selectedId) ?? run;
+  const evalResult = live?.eval_result || "—";
+
   const selected = steps.find((s) => s.seq === selectedSeq);
   let offset = 0;
 
@@ -135,11 +139,12 @@ export default function RunDetail() {
             <div>
               <h1>{run.task}</h1>
               <p className="muted">
-                {sourceLabel[run.source]} · {run.model} · {run.status}
+                {sourceLabel[run.source]} · {run.model} · {live?.status ?? run.status}
                 {run.repo ? ` · ${run.repo}${run.branch ? `@${run.branch}` : ""}` : ""}
               </p>
             </div>
             <div className="cards">
+              <Card label="Eval" value={evalResult} error={evalResult === "fail"} />
               <Card label="Duration" value={`${(totals.ms / 1000).toFixed(1)} s`} />
               <Card label="Tokens" value={totals.tokens.toLocaleString()} />
               <Card label="Steps" value={String(steps.length)} />
@@ -187,11 +192,11 @@ export default function RunDetail() {
   );
 }
 
-function Card({ label, value }: { label: string; value: string }) {
+function Card({ label, value, error }: { label: string; value: string; error?: boolean }) {
   return (
     <div className="card">
       <div className="muted small">{label}</div>
-      <div className="metric">{value}</div>
+      <div className={error ? "metric error" : "metric"}>{value}</div>
     </div>
   );
 }
