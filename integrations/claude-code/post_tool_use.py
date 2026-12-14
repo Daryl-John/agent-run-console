@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 
 API = os.environ.get("CONSOLE_API", "http://localhost:8080")
@@ -35,10 +37,12 @@ def git(*args: str) -> str:
         return ""
 
 
-def run_id_for(session: str) -> str:
-    cache = os.path.join(tempfile.gettempdir(), f"arc-claude-{session}.id")
-    if os.path.exists(cache):
-        return open(cache).read().strip()
+def cache_path(session: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_-]", "", session)[:128] or "none"
+    return os.path.join(tempfile.gettempdir(), f"arc-claude-{safe}.id")
+
+
+def create_run(cache: str) -> str:
     repo = os.path.basename(git("rev-parse", "--show-toplevel"))
     run = post("/api/runs", {"task": f"Claude Code session in {repo or 'unknown repo'}",
                              "model": "claude-code", "source": "claude_code",
@@ -48,17 +52,37 @@ def run_id_for(session: str) -> str:
     return run["id"]
 
 
+def send(session: str, step: dict) -> None:
+    cache = cache_path(session)
+    if os.path.exists(cache):
+        with open(cache) as f:
+            run_id = f.read().strip()
+    else:
+        run_id = create_run(cache)
+    try:
+        post(f"/api/runs/{run_id}/events", step)
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        # The console forgot the cached run (e.g. API restart): recreate and retry once.
+        post(f"/api/runs/{create_run(cache)}/events", step)
+
+
 def main() -> None:
     event = json.load(sys.stdin)
+    if not isinstance(event, dict):
+        return
+    session = event.get("session_id")
     step = {"kind": "tool", "name": event.get("tool_name", "unknown"), "latency_ms": 0}
     if LOG_IO:
         step["input"] = event.get("tool_input")
         step["output"] = event.get("tool_response")
-    try:
-        post(f"/api/runs/{run_id_for(event.get('session_id', 'none'))}/events", step)
-    except Exception:
-        pass  # never block Claude Code if the console is down
+    send(session if isinstance(session, str) else "none", step)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        pass  # never block Claude Code
+    sys.exit(0)
