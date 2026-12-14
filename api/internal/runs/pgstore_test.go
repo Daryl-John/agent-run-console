@@ -18,19 +18,31 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// newTestPGStore returns a PGStore on a throwaway schema that it drops on cleanup.
-func newTestPGStore(t *testing.T) Store {
+// testDatabaseURL returns TEST_DATABASE_URL. When it is unset, the test skips,
+// or fails if REQUIRE_POSTGRES_TESTS=1 (CI), so the Postgres tests cannot silently not run.
+func testDatabaseURL(t *testing.T) string {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
-		t.Skip("TEST_DATABASE_URL is not set; see the README for how to run the Postgres tests")
+		const msg = "TEST_DATABASE_URL is not set; see the README for how to run the Postgres tests"
+		if os.Getenv("REQUIRE_POSTGRES_TESTS") == "1" {
+			t.Fatal(msg + ", and REQUIRE_POSTGRES_TESTS=1 forbids skipping")
+		}
+		t.Skip(msg)
 	}
+	return url
+}
+
+// newTestPGStore returns a PGStore on a throwaway schema that it drops on cleanup.
+func newTestPGStore(t *testing.T) Store {
+	t.Helper()
+	url := testDatabaseURL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	admin, err := pgx.Connect(ctx, url)
 	if err != nil {
-		t.Fatalf("connect TEST_DATABASE_URL: %v", err)
+		t.Fatal("connect to TEST_DATABASE_URL failed") // never include err: it can echo the password
 	}
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
@@ -50,12 +62,12 @@ func newTestPGStore(t *testing.T) Store {
 
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("parse TEST_DATABASE_URL failed")
 	}
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("open connection pool failed")
 	}
 	t.Cleanup(pool.Close) // runs before the schema is dropped
 
@@ -76,9 +88,7 @@ func newTestPGStore(t *testing.T) Store {
 }
 
 func TestPGStore(t *testing.T) {
-	if os.Getenv("TEST_DATABASE_URL") == "" {
-		t.Skip("TEST_DATABASE_URL is not set; see the README for how to run the Postgres tests")
-	}
+	testDatabaseURL(t)
 	runStoreSuite(t, newTestPGStore)
 }
 
