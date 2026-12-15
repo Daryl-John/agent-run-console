@@ -198,6 +198,51 @@ func TestLaunchOllamaAllowlisted(t *testing.T) {
 	}
 }
 
+func TestLaunchOpenRouterAllowlisted(t *testing.T) {
+	const sentinel = "sk-or-test-SENTINEL"
+	out := filepath.Join(t.TempDir(), "argv")
+	t.Setenv("ARGV_HELPER_OUT", out)
+	t.Setenv("OPENROUTER_API_KEY", sentinel)
+	e := newLaunchEnv(t, helperScript(t))
+	e.launcher.OpenRouterModels = []string{"vendor/model:free"}
+	e.launcher.OpenRouterKeySet = true
+	if rec := launchLocal(t, e.h, map[string]any{"task": "t", "models": []string{"openrouter:vendor/model:free"}}); rec.Code != http.StatusCreated {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	waitFor(t, "argv file", 10*time.Second, func() bool { b, _ := os.ReadFile(out); return len(b) > 0 })
+	b, _ := os.ReadFile(out)
+	var argv []string
+	_ = json.Unmarshal(b, &argv)
+	if len(argv) != 4 || argv[1] != "--provider=openrouter" || argv[2] != "--model=vendor/model:free" {
+		t.Fatalf("argv = %q", argv)
+	}
+	for _, a := range argv {
+		if strings.Contains(a, sentinel) {
+			t.Fatalf("key in argv: %q", argv)
+		}
+	}
+}
+
+func TestLaunchOpenRouterRejected(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "argv")
+	t.Setenv("ARGV_HELPER_OUT", out)
+	t.Setenv("OPENROUTER_API_KEY", "sk-or-test-SENTINEL")
+	e := newLaunchEnv(t, helperScript(t))
+	e.launcher.OpenRouterModels = []string{"vendor/model"}
+	e.launcher.OpenRouterKeySet = true
+	if rec := launchLocal(t, e.h, map[string]any{"task": "t", "models": []string{"openrouter:other/model"}}); rec.Code != http.StatusBadRequest {
+		t.Errorf("unlisted: want 400, got %d", rec.Code)
+	}
+	e.launcher.OpenRouterKeySet = false
+	if rec := launchLocal(t, e.h, map[string]any{"task": "t", "models": []string{"openrouter:vendor/model"}}); rec.Code != http.StatusBadRequest {
+		t.Errorf("key unset: want 400, got %d", rec.Code)
+	}
+	e.assertNothingCreated(t)
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Errorf("a process was started: %v", err)
+	}
+}
+
 func TestLaunchShellMetacharactersAreNotInterpreted(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "argv")

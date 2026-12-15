@@ -102,6 +102,8 @@ func main() {
 	}
 	launcher := launch.New(store)
 	launcher.OllamaModels = splitList(os.Getenv("CONSOLE_OLLAMA_MODELS"))
+	launcher.OpenRouterModels = splitList(os.Getenv("CONSOLE_OPENROUTER_MODELS"))
+	launcher.OpenRouterKeySet = os.Getenv("OPENROUTER_API_KEY") != ""
 	launcher.BaseURL = baseURL(addr)
 	handler := httpapi.New(store, promptStore, launcher)
 	srv := newServer(addr, handler)

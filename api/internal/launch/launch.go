@@ -40,12 +40,16 @@ type Model struct {
 
 // Launcher starts and tracks runner processes. Set the exported fields before use.
 type Launcher struct {
-	Python        string   // interpreter, default python3
-	Script        string   // runner script, default ../runner/runner.py
-	BaseURL       string   // passed to children as CONSOLE_API
-	OllamaModels  []string // names allowed after "ollama:"
-	MaxPerLaunch  int
-	MaxConcurrent int
+	Python       string   // interpreter, default python3
+	Script       string   // runner script, default ../runner/runner.py
+	BaseURL      string   // passed to children as CONSOLE_API
+	OllamaModels []string // names allowed after "ollama:"
+	// OpenRouterModels are the ids allowed after "openrouter:". They are only
+	// accepted while OpenRouterKeySet is true. The key itself is never stored.
+	OpenRouterModels []string
+	OpenRouterKeySet bool
+	MaxPerLaunch     int
+	MaxConcurrent    int
 
 	store runs.Store
 
@@ -110,6 +114,13 @@ func (l *Launcher) parseModel(s string) (Model, bool) {
 		for _, allowed := range l.OllamaModels {
 			if name == allowed {
 				return Model{Name: s, Provider: "ollama", Arg: name}, true
+			}
+		}
+	}
+	if name, ok := strings.CutPrefix(s, "openrouter:"); ok && l.OpenRouterKeySet {
+		for _, allowed := range l.OpenRouterModels {
+			if name == allowed {
+				return Model{Name: s, Provider: "openrouter", Arg: name}, true
 			}
 		}
 	}
