@@ -11,7 +11,7 @@ Built today:
 - **API:** `net/http` with validation, an in-memory store, and an optional Postgres store selected by `DATABASE_URL`. When it is set, the API applies `db/migrations/*.sql` itself at start (`api/internal/migrate`).
 - **Run detail screen:** timeline, step panel, Eval card, and a distinct row for recorded prompts.
 - **Prompts screen:** create, rename, edit and delete saved prompts through `/api/prompts`. Planned: model picker and Run, live lanes, batch history.
-- **Runner:** the mock and Ollama providers, plus `--provider anthropic` (a real tool-use loop, needs `ANTHROPIC_API_KEY`). A run passes or fails from a real check, so a failed tool step fails the run. The Anthropic provider has only been tested against a stubbed HTTP layer, never a live key.
+- **Runner:** the mock and Ollama providers, plus `--provider anthropic` (a real tool-use loop, needs `ANTHROPIC_API_KEY`). A run passes or fails from a real check, so a failed tool step fails the run. The Anthropic provider has only been tested against a stubbed HTTP layer, never a live key. Also `--provider openrouter --model <id>` (same loop and caps, needs `OPENROUTER_API_KEY`), likewise tested only against stubbed HTTP.
 - **Claude Code hooks:** session start and end open and finish runs. Under `CONSOLE_LOG_IO=1` the hook also sends tool input and output after best-effort redaction, and records each user prompt as a `user_prompt` step.
 - **Tests and CI:** Go, runner, hook and web (Vitest) tests run in the gate and in CI. CI also runs a Postgres service and a restart-persistence smoke test.
 
@@ -22,7 +22,7 @@ Planned, not built: the Compare and Evals screens (placeholders), other hosted m
 - `integrations/claude-code/*.py` (the hooks): by default only tool name, repo and branch are sent, plus the lifecycle calls: run creation (`session_start.py`) and the `{"status":"done"}` finish (`session_end.py`). Under `CONSOLE_LOG_IO=1` they also send tool input and output (`post_tool_use.py`) and the user prompt (`user_prompt_submit.py`), all passed through `redact.py`. Redaction is best-effort and its README lists what it misses; free-text prompts are the weakest case. The hooks must never block Claude Code (always exit 0, short timeouts) and `user_prompt_submit.py` must print nothing, because its stdout is added to Claude's context. The session-id cache file lives in a shared temp dir; check path safety and permissions.
 - Tool inputs and outputs can contain secrets and personal data. Check any change that stores, logs or displays them.
 - SQL: the Postgres store (`api/internal/runs/pgstore.go`) and the migration runner (`api/internal/migrate`) are built: all queries must stay parameterized, and errors must never show the connection string or password.
-- The runner's `ANTHROPIC_API_KEY` must never be printed, logged, or posted to the console API, including in error text.
+- The runner's `ANTHROPIC_API_KEY` and `OPENROUTER_API_KEY` must never be printed, logged, or posted to the console API, including in error text.
 - CORS and any new HTTP listener settings; request body size limits.
 - `docker-compose.yml` credentials are local-only and must not be reused in Terraform or docs for any deployed setup.
 - Never commit `.env*`, `*.tfstate` or API keys.

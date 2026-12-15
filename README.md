@@ -20,15 +20,15 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | Postgres store | built | Used when `DATABASE_URL` is set. SSE fan-out is single-process |
 | Live step stream (SSE) | built | `GET /api/runs/{id}/stream` |
 | Run detail screen | built | Run list, summary cards, timeline, step input and output |
-| Python runner (`mock`, `ollama` and `anthropic` providers) | built | Demo tools with fake data. `mock` and `ollama` run a script and finish each run as passed or failed: step errors, the turn cap and optional `--expect-contains` / `--expect-file` checks decide. `anthropic` runs a model-driven tool loop |
+| Python runner (`mock`, `ollama`, `anthropic` and `openrouter` providers) | built | Demo tools with fake data. `mock` and `ollama` run a script and finish each run as passed or failed: step errors, the turn cap and optional `--expect-contains` / `--expect-file` checks decide. `anthropic` and `openrouter` run a model-driven tool loop |
 | Claude Code hooks (`SessionStart`, `UserPromptSubmit`, `PostToolUse`, `SessionEnd`) | built | Session start opens the run and session end finishes it as `done`; each tool call sends tool name, repo and branch; inputs and outputs, and user prompts (as `user_prompt` steps), only with `CONSOLE_LOG_IO=1`, redacted (best-effort) and truncated, see the [hook README](integrations/claude-code/README.md#inputs-and-outputs-console_log_io1) |
 | Saved prompts API (`/api/prompts`) | built | Persisted in Postgres when `DATABASE_URL` is set, otherwise in memory and lost on restart |
-| Batch launch API (`POST /api/launch`) | built | API only: one prompt on several models, one run per model, loopback callers only with a localhost `Host` header (blocks DNS rebinding), no auth. Models are `mock`, `mock:<label>` and `ollama:<name>` for names in `CONSOLE_OLLAMA_MODELS` (comma-separated). The Prompts screen has no model picker or Run button yet (planned) |
+| Batch launch API (`POST /api/launch`) | built | API only: one prompt on several models, one run per model, loopback callers only with a localhost `Host` header (blocks DNS rebinding), no auth. Models are `mock`, `mock:<label>` and `ollama:<name>` for names in `CONSOLE_OLLAMA_MODELS` (comma-separated), and `openrouter:<model>` for ids in `CONSOLE_OPENROUTER_MODELS` (empty by default; needs `OPENROUTER_API_KEY`). The Prompts screen has no model picker or Run button yet (planned) |
 | Compare screen | planned | Placeholder in the UI |
 | Evals screen | planned | Placeholder in the UI |
 | Replay / rerun with another model | planned | |
 | Hosted model provider: Anthropic | built | `--provider anthropic`; needs your own API key |
-| Hosted model provider: OpenAI | planned | |
+| Hosted model provider: OpenRouter | built | `--provider openrouter --model <id>`; needs your own API key |
 | MCP proxy and MCP server | planned | |
 | OpenTelemetry ingest | planned | |
 | Codex integration | planned | The Source filter lists Codex, but nothing sends Codex runs yet |
@@ -37,7 +37,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 
 ## Runs come from
 
-- **The built-in runner:** a small agent runner with demo tools that return fake data. It uses a scripted loop with the `mock` model or a local model through Ollama, or a model-driven tool loop with Anthropic. OpenAI and MCP are planned.
+- **The built-in runner:** a small agent runner with demo tools that return fake data. It uses a scripted loop with the `mock` model or a local model through Ollama, or a model-driven tool loop with Anthropic or OpenRouter. MCP is planned.
 - **Claude Code:** through the `SessionStart`, `UserPromptSubmit`, `PostToolUse` and `SessionEnd` hooks. OpenTelemetry export is planned.
 - **Codex:** planned.
 
@@ -59,10 +59,10 @@ Planned parts are labelled "planned" in the diagram.
 ```mermaid
 flowchart TB
   UI["React UI"] --> API["Go API<br/>in-memory or Postgres store, SSE"]
-  Runner["Agent runner<br/>mock, Ollama or Anthropic"] --> API
+  Runner["Agent runner<br/>mock, Ollama, Anthropic or OpenRouter"] --> API
   CC["Claude Code<br/>session hooks"] --> API
   API -. "when DATABASE_URL is set" .-> DB[("Postgres")]
-  Runner -. planned .-> Models["Hosted OpenAI and MCP proxy<br/>planned"]
+  Runner -. planned .-> Models["MCP proxy<br/>planned"]
   CX["Codex<br/>planned"] -.-> API
   OT["OpenTelemetry ingest<br/>planned"] -.-> API
   AWS["AWS: Terraform, ECS Fargate,<br/>S3 + CloudFront<br/>planned"] -.-> API
@@ -146,6 +146,15 @@ python3 runner/runner.py --provider anthropic --max-turns 10 --max-run-tokens 50
 ```
 
 The model is `--model`, else `ANTHROPIC_MODEL`, else the default `claude-sonnet-5-5`. `--max-turns` (default 10) caps model calls and `--max-run-tokens` (default 50000) caps input plus output tokens; a run that hits a cap, or an API error, finishes as `failed`. The token cap is checked between calls, so one call can overshoot it. The tools still return demo data. The key is never posted to the console API.
+
+To use OpenRouter instead (calls cost money):
+
+```bash
+export OPENROUTER_API_KEY=...   # required; sent only to openrouter.ai
+python3 runner/runner.py --provider openrouter --model <id> --max-turns 10 --max-run-tokens 50000
+```
+
+`--model` is required. The loop and caps are the same as for Anthropic. To launch it through `POST /api/launch`, start the API with the key set and `CONSOLE_OPENROUTER_MODELS` (comma-separated model ids, empty by default) listing the ids you allow, then send `openrouter:<id>`. Any other `openrouter:` model, or any while the key is unset, is a 400.
 
 ## Roadmap
 
