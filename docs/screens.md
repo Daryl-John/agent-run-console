@@ -4,7 +4,7 @@ The UI has four tabs in the top bar, next to the title: Runs, Prompts, Compare a
 
 ## Run detail (Runs tab, built)
 
-- **Sidebar:** a Source filter (All, Console, Claude Code, Codex), then the run list. Each run shows its task, then source, model and status. With no runs, it says "No runs yet. Start one with the runner." The filter offers Codex, but nothing sends Codex runs yet (planned).
+- **Sidebar:** a Source filter (All, Console, Claude Code, Codex), then the run list. Each run shows its task, then source, model and status. With no runs, it says "No runs yet. Start one with the runner." The Codex filter shows Codex runs started by `POST /api/launch` (needs `CONSOLE_ENABLE_CODEX=1`).
 - **Refresh:** the run list refreshes about every 5 seconds, keeping the selection while that run is still listed. A notice shows when the live step stream disconnects or a list refresh fails, and the stream is reopened once refreshes succeed again.
 - **Header:** the task, then source, model, status, and repo@branch when the run has them.
 - **Summary cards:** Eval, Duration, Tokens, Steps and Errors. Eval shows the run's `pass` or `fail` (in red), or `—` while it is running or when the source reports no eval result (Claude Code runs). The other cards are computed from the run's steps. Steps counts every step, prompts included, and shows "N prompts" below the count when there are any. The header status and the Eval card follow the refreshed run list, so a run watched to its end updates without reselecting it.

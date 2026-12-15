@@ -23,7 +23,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | Python runner (`mock`, `ollama` and `anthropic` providers) | built | Demo tools with fake data. `mock` and `ollama` run a script and finish each run as passed or failed: step errors, the turn cap and optional `--expect-contains` / `--expect-file` checks decide. `anthropic` runs a model-driven tool loop |
 | Claude Code hooks (`SessionStart`, `UserPromptSubmit`, `PostToolUse`, `SessionEnd`) | built | Session start opens the run and session end finishes it as `done`; each tool call sends tool name, repo and branch; inputs and outputs, and user prompts (as `user_prompt` steps), only with `CONSOLE_LOG_IO=1`, redacted (best-effort) and truncated, see the [hook README](integrations/claude-code/README.md#inputs-and-outputs-console_log_io1) |
 | Saved prompts API (`/api/prompts`) | built | Persisted in Postgres when `DATABASE_URL` is set, otherwise in memory and lost on restart |
-| Batch launch API (`POST /api/launch`) | built | API only: one prompt on several models, one run per model, loopback callers only with a localhost `Host` header (blocks DNS rebinding), and an `X-Launch-Token` header that must match `CONSOLE_LAUNCH_TOKEN` (the Vite dev proxy adds it; without the variable only mock and ollama launch). Models are `mock`, `mock:<label>` and `ollama:<name>` for names in `CONSOLE_OLLAMA_MODELS` (comma-separated). The Prompts screen has no model picker or Run button yet (planned) |
+| Batch launch API (`POST /api/launch`) | built | API only: one prompt on several models, one run per model, loopback callers only with a localhost `Host` header (blocks DNS rebinding), and an `X-Launch-Token` header that must match `CONSOLE_LAUNCH_TOKEN` (the Vite dev proxy adds it; without the variable only mock and ollama launch). Models are `mock`, `mock:<label>` and `ollama:<name>` for names in `CONSOLE_OLLAMA_MODELS` (comma-separated). `codex` runs the local Codex CLI and needs `CONSOLE_ENABLE_CODEX=1` and the launch token; an optional `sandbox` field (`read-only` default, or `workspace-write`) applies to it. The Prompts screen has no model picker or Run button yet (planned) |
 | Compare screen | planned | Placeholder in the UI |
 | Evals screen | planned | Placeholder in the UI |
 | Replay / rerun with another model | planned | |
@@ -31,7 +31,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | Hosted model provider: OpenAI | planned | |
 | MCP proxy and MCP server | planned | |
 | OpenTelemetry ingest | planned | |
-| Codex integration | planned | The Source filter lists Codex, but nothing sends Codex runs yet |
+| Codex integration | partly built | Launch is built (`codex` model in `POST /api/launch`, off unless `CONSOLE_ENABLE_CODEX=1`). Codex hooks and OpenTelemetry are planned |
 | AWS infrastructure | planned | Terraform scaffold, no resources |
 | Public demo and deploy | planned | CI runs vet, the race-enabled Go tests (including the Postgres tests, against a `postgres:16` service), a restart smoke test (`runner/smoke.py`), `npm ci`, the web build and the web tests (`npm test`), py_compile and the hook and runner unit tests. It does not deploy |
 
@@ -39,7 +39,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 
 - **The built-in runner:** a small agent runner with demo tools that return fake data. It uses a scripted loop with the `mock` model or a local model through Ollama, or a model-driven tool loop with Anthropic. OpenAI and MCP are planned.
 - **Claude Code:** through the `SessionStart`, `UserPromptSubmit`, `PostToolUse` and `SessionEnd` hooks. OpenTelemetry export is planned.
-- **Codex:** planned.
+- **Codex:** launch built (opt-in); hooks and OpenTelemetry planned.
 
 ## Screens
 
@@ -108,6 +108,8 @@ The runner also takes `--expect-file PATH` (the file must exist when the run end
 
 `CONSOLE_LAUNCH_TOKEN` is the secret for `POST /api/launch`. Set it once and use it for both servers: `export CONSOLE_LAUNCH_TOKEN=$(openssl rand -hex 16)`, then `cd api && go run ./cmd/api` and `cd web && npm run dev` in shells that have it exported. The dev proxy adds it as the `X-Launch-Token` header on `/api/launch`; direct callers (curl) must send that header themselves. Without it the API generates a random token it never prints, so only mock and ollama launches work (without a header).
 
+`CONSOLE_ENABLE_CODEX=1` lets `POST /api/launch` accept the `codex` model. It runs the logged-in local `codex` CLI (`codex exec --json`) on your machine, in a fresh temp directory that is deleted afterwards, with a 10 minute limit. It still needs the launch token. Command output Codex produces is stored on the run's steps (truncated to 8192 characters each), so treat it like any other recorded tool output. Any other value leaves it off.
+
 ### Postgres
 
 The API keeps runs, steps, prompts and batches in memory unless `DATABASE_URL` is set. To persist them in Postgres:
@@ -155,7 +157,7 @@ The model is `--model`, else `ANTHROPIC_MODEL`, else the default `claude-sonnet-
 2. **Live timeline** (built): SSE stream to the UI; step inspector.
 3. **MCP proxy and replay** (planned): log every MCP tool call; rerun a task with another model.
 4. **Cloud** (partly built: the Postgres store exists). Planned: Terraform for AWS (ECS Fargate, RDS, S3 + CloudFront), GitHub Actions deploy, public demo.
-5. **Claude Code and Codex** (partly built): the Claude Code hook and the Source filter exist. Planned: OpenTelemetry ingest, Codex, "Claude Code vs Codex" compare preset.
+5. **Claude Code and Codex** (partly built): the Claude Code hook and the Source filter exist. Codex launch is built (opt-in, `CONSOLE_ENABLE_CODEX=1`). Planned: OpenTelemetry ingest, Codex hooks, "Claude Code vs Codex" compare preset.
 6. **Evals** (planned): suites, code-based checks, pass/fail matrix.
 7. **Optional** (planned): Helm chart and a Kubernetes deploy path.
 

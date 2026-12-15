@@ -36,6 +36,7 @@ type Model struct {
 	Name     string // the string the caller sent, stored as the run's model
 	Provider string // runner --provider
 	Arg      string // runner --model
+	Sandbox  string // codex --sandbox; only set for codex
 }
 
 // NeedsToken reports whether launching m requires the launch token. Only mock
@@ -56,6 +57,9 @@ type Launcher struct {
 	LaunchTokenConfigured bool
 	MaxPerLaunch          int
 	MaxConcurrent         int
+	CodexEnabled          bool          // allow the codex model (CONSOLE_ENABLE_CODEX=1)
+	CodexBin              string        // codex executable, default codex
+	CodexTimeout          time.Duration // wall-clock limit for one codex run
 
 	store runs.Store
 
@@ -78,13 +82,15 @@ func New(store runs.Store) *Launcher {
 		Script:        "../runner/runner.py",
 		MaxPerLaunch:  4,
 		MaxConcurrent: 8,
+		CodexBin:      "codex",
+		CodexTimeout:  10 * time.Minute,
 		store:         store,
 		children:      map[string]*child{},
 	}
 }
 
 // ParseModels validates a launch's model list. It accepts mock, mock:<label>
-// and ollama:<name> for the configured names; it rejects an empty list,
+// and ollama:<name> for the configured names, plus codex when enabled; it rejects an empty list,
 // duplicates and a list over MaxPerLaunch.
 func (l *Launcher) ParseModels(models []string) ([]Model, error) {
 	if len(models) == 0 {
@@ -115,6 +121,9 @@ func (l *Launcher) parseModel(s string) (Model, bool) {
 	}
 	if label, ok := strings.CutPrefix(s, "mock:"); ok && mockLabel.MatchString(label) {
 		return Model{Name: s, Provider: "mock", Arg: s}, true
+	}
+	if s == "codex" && l.CodexEnabled {
+		return Model{Name: s, Provider: "codex", Arg: s}, true
 	}
 	if name, ok := strings.CutPrefix(s, "ollama:"); ok {
 		for _, allowed := range l.OllamaModels {
@@ -148,6 +157,10 @@ func (l *Launcher) Release(n int) {
 // is released when the child exits or fails to start. A run still running at
 // that point is finished as failed.
 func (l *Launcher) Start(runID string, m Model, task string) {
+	if m.Provider == "codex" {
+		l.startCodex(runID, m, task)
+		return
+	}
 	cmd := exec.Command(l.Python, l.Script,
 		"--run-id="+runID, "--provider="+m.Provider, "--model="+m.Arg, "--task="+task)
 	cmd.Env = append(childEnv(os.Environ()), "CONSOLE_API="+l.BaseURL)
@@ -240,7 +253,8 @@ func signalAll(cs []*child, sig syscall.Signal) {
 		select {
 		case <-c.done:
 		default:
-			_ = c.cmd.Process.Signal(sig)
+			// Negative pid: the child's whole process group (all children set Setpgid).
+			_ = syscall.Kill(-c.cmd.Process.Pid, sig)
 		}
 	}
 }
