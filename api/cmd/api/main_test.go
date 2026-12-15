@@ -71,3 +71,21 @@ func TestMigrateDatabaseErrorsDoNotLeakPassword(t *testing.T) {
 		t.Fatalf("error leaks the password: %v", err)
 	}
 }
+
+func TestListenAddr(t *testing.T) {
+	for _, c := range []struct{ env, want string }{
+		{"", "127.0.0.1:8080"},
+		{":8080", ":8080"},
+		{"0.0.0.0:9000", "0.0.0.0:9000"},
+	} {
+		if got := listenAddr(c.env); got != c.want {
+			t.Errorf("listenAddr(%q) = %q, want %q", c.env, got, c.want)
+		}
+	}
+}
+
+func TestBaseURLDefaultListenAddr(t *testing.T) {
+	if got := baseURL(listenAddr("")); got != "http://127.0.0.1:8080" {
+		t.Fatalf("got %q", got)
+	}
+}
