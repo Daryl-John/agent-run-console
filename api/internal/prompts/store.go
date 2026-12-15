@@ -1,6 +1,6 @@
 // Package prompts holds saved prompts and their batches: the PromptStore
 // interface with an in-memory and a Postgres implementation. The Postgres
-// tables are in db/migrations/002_prompts.sql.
+// tables are in db/migrations/.
 package prompts
 
 import (
@@ -28,7 +28,8 @@ type Prompt struct {
 }
 
 // Batch is one launch of a prompt. RunIDs are the runs it started, in launch
-// order; the link is kept here, in memory, not on the run.
+// order; the link is stored on the batch (in memory for MemStore, in
+// batches.run_ids on Postgres), not on the run.
 type Batch struct {
 	ID        string    `json:"id"`
 	PromptID  string    `json:"prompt_id"`

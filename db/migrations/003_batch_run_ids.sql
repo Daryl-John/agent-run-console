@@ -1,0 +1,1 @@
+ALTER TABLE batches ADD COLUMN run_ids TEXT[] NOT NULL DEFAULT '{}';

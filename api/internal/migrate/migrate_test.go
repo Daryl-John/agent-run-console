@@ -129,7 +129,7 @@ func TestApplyFresh(t *testing.T) {
 			t.Errorf("table %s missing", tbl)
 		}
 	}
-	if got := versions(t, conn); !reflect.DeepEqual(got, []string{"001_init", "002_prompts"}) {
+	if got := versions(t, conn); !reflect.DeepEqual(got, []string{"001_init", "002_prompts", "003_batch_run_ids"}) {
 		t.Fatalf("versions = %v", got)
 	}
 }
@@ -175,7 +175,7 @@ func TestApplyBaseline(t *testing.T) {
 	if err := Apply(ctxT(t), conn, realMigrations); err != nil {
 		t.Fatal(err)
 	}
-	if got := versions(t, conn); !reflect.DeepEqual(got, []string{"001_init", "002_prompts"}) {
+	if got := versions(t, conn); !reflect.DeepEqual(got, []string{"001_init", "002_prompts", "003_batch_run_ids"}) {
 		t.Fatalf("versions = %v", got)
 	}
 }
