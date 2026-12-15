@@ -72,7 +72,7 @@ func newTestSchema(t *testing.T) func() *PGStore {
 			t.Fatal("open connection pool failed")
 		}
 		t.Cleanup(pool.Close) // runs before the schema is dropped
-		return &PGStore{pool: pool, runIDs: map[string][]string{}}
+		return &PGStore{pool: pool}
 	}
 
 	files, err := filepath.Glob("../../../db/migrations/*.sql")
@@ -113,7 +113,7 @@ func TestPGStoreSurvivesReopen(t *testing.T) {
 	if p, err = s1.Update(p.ID, Prompt{Name: "n2", Task: "t2"}); err != nil {
 		t.Fatal(err)
 	}
-	b1, err := s1.CreateBatch(p.ID, nil)
+	b1, err := s1.CreateBatch(p.ID, []string{"r2", "r1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +136,9 @@ func TestPGStoreSurvivesReopen(t *testing.T) {
 	batches, err := s2.ListBatches(p.ID)
 	if want := []Batch{b2, b1}; err != nil || !reflect.DeepEqual(batches, want) {
 		t.Fatalf("ListBatches = %+v, %v; want %+v", batches, err, want)
+	}
+	if batches[0].RunIDs == nil || len(batches[0].RunIDs) != 0 {
+		t.Fatalf("empty batch RunIDs = %#v, want non-nil empty", batches[0].RunIDs)
 	}
 }
 
