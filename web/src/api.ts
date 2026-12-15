@@ -67,7 +67,7 @@ async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
 export const listRuns = (source?: Source, signal?: AbortSignal) =>
   getJSON<Run[]>(`/api/runs${source ? `?source=${source}` : ""}`, signal);
 
-async function sendJSON<T>(method: "POST" | "PUT", path: string, input: PromptInput): Promise<T> {
+async function sendJSON<T>(method: "POST" | "PUT", path: string, input: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
     headers: { "Content-Type": "application/json" },
@@ -87,6 +87,16 @@ export const createPrompt = (input: PromptInput) => sendJSON<Prompt>("POST", "/a
 
 export const updatePrompt = (id: string, input: PromptInput) =>
   sendJSON<Prompt>("PUT", `/api/prompts/${id}`, input);
+
+export interface LaunchResult {
+  batch_id: string;
+  prompt_id: string;
+  run_ids: string[];
+}
+
+/** Starts one run per model for a saved prompt. Accepted from the local machine only. */
+export const launchPrompt = (promptId: string, models: string[]) =>
+  sendJSON<LaunchResult>("POST", "/api/launch", { prompt_id: promptId, models });
 
 export async function deletePrompt(id: string): Promise<void> {
   const res = await fetch(`/api/prompts/${id}`, { method: "DELETE" });

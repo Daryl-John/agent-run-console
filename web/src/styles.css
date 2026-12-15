@@ -61,3 +61,13 @@ pre { margin: 6px 0 0; padding: 12px; background: #f4f4f5; border-radius: 6px; f
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cols { grid-template-columns: 1fr; }
 }
+
+.run-panel { margin-top: 16px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0 0 12px; padding: 0; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid #d4d4d8; border-radius: 999px; background: #f4f4f5; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.chip-x { border: 0; background: none; color: #52525b; font-size: 16px; line-height: 1; padding: 0 6px; border-radius: 999px; }
+.chip-x:hover:not(:disabled) { color: #b91c1c; }
+.chip-x:disabled { opacity: .4; cursor: not-allowed; }
+.chip-x:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+.field.inline { margin-bottom: 0; min-width: 260px; }
+.success { color: #15803d; margin: 8px 0; }

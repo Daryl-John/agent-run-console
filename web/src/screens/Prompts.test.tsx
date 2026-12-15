@@ -154,3 +154,31 @@ describe("Prompts", () => {
     expect((screen.getByLabelText("Task") as HTMLTextAreaElement).value).toBe("keep me");
   });
 });
+
+describe("Prompts run", () => {
+  it("launches the saved prompt on the chosen models", async () => {
+    handler = (c) => {
+      if (c.url === "/api/launch") return Promise.resolve({ status: 201, body: { batch_id: "b", prompt_id: "p1", run_ids: ["r1", "r2"] } });
+      return ok([prompt("p1", "Triage", "Do it")]);
+    };
+    render(<Prompts />);
+    fireEvent.click(await screen.findByRole("button", { name: "Triage" }));
+    fireEvent.change(screen.getByLabelText("Add model"), { target: { value: "mock:b" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run on 2 models" }));
+    expect(await screen.findByText(/Started 2 runs/)).not.toBeNull();
+    const launch = calls.find((c) => c.url === "/api/launch");
+    expect(JSON.parse(launch?.body ?? "{}")).toEqual({ prompt_id: "p1", models: ["mock", "mock:b"] });
+  });
+
+  it("shows the API error when the launch is refused", async () => {
+    handler = (c) => {
+      if (c.url === "/api/launch") return Promise.resolve({ status: 400, body: { error: 'model "x" is not allowed' } });
+      return ok([prompt("p1", "Triage", "Do it")]);
+    };
+    render(<Prompts />);
+    fireEvent.click(await screen.findByRole("button", { name: "Triage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run on 1 model" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("is not allowed"));
+  });
+});

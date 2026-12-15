@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, createPrompt, deletePrompt, listPrompts, updatePrompt, type Prompt } from "../api";
+import { ApiError, createPrompt, deletePrompt, launchPrompt, listPrompts, updatePrompt, type Prompt } from "../api";
 
 /** A prompt id, or "new" for an unsaved prompt. */
 type Selection = string;
+
+/** The API accepts at most this many models per launch. */
+const MAX_MODELS = 4;
 
 export default function Prompts() {
   const [prompts, setPrompts] = useState<Prompt[]>();
@@ -15,6 +18,12 @@ export default function Prompts() {
   const [confirming, setConfirming] = useState(false);
   const [formError, setFormError] = useState<string>();
   const [actionError, setActionError] = useState<string>();
+
+  const [models, setModels] = useState<string[]>(["mock"]);
+  const [modelDraft, setModelDraft] = useState("");
+  const [launching, setLaunching] = useState(false);
+  const [launchError, setLaunchError] = useState<string>();
+  const [launched, setLaunched] = useState<string>();
 
   const newRef = useRef<HTMLButtonElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -48,6 +57,8 @@ export default function Prompts() {
     setFormError(undefined);
     setActionError(undefined);
     setConfirming(false);
+    setLaunchError(undefined);
+    setLaunched(undefined);
   };
 
   const open = (p: Prompt) => {
@@ -117,6 +128,35 @@ export default function Prompts() {
       if (err instanceof ApiError && err.status === 404) void load();
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const addModel = () => {
+    const m = modelDraft.trim();
+    if (!m) return;
+    if (models.includes(m)) {
+      setLaunchError(`${m} is already in the list.`);
+    } else if (models.length >= MAX_MODELS) {
+      setLaunchError(`At most ${MAX_MODELS} models per run.`);
+    } else {
+      setModels([...models, m]);
+      setModelDraft("");
+      setLaunchError(undefined);
+    }
+  };
+
+  const run = async () => {
+    if (!selected || selected === "new") return;
+    setLaunchError(undefined);
+    setLaunched(undefined);
+    setLaunching(true);
+    try {
+      const res = await launchPrompt(selected, models);
+      setLaunched(`Started ${res.run_ids.length} ${res.run_ids.length === 1 ? "run" : "runs"}. Open the Runs tab to follow ${res.run_ids.length === 1 ? "it" : "them"}.`);
+    } catch (err) {
+      setLaunchError(`Could not start: ${(err as Error).message}`);
+    } finally {
+      setLaunching(false);
     }
   };
 
@@ -212,6 +252,65 @@ export default function Prompts() {
               </div>
             )}
           </form>
+        )}
+        {selected && selected !== "new" && current && (
+          <section className="panel run-panel" aria-label="Run this prompt">
+            <h2 className="editor-title">Run</h2>
+            <ul className="chips" aria-label="Models">
+              {models.map((m) => (
+                <li key={m} className="chip">
+                  {m}
+                  <button
+                    type="button"
+                    className="chip-x"
+                    aria-label={`Remove ${m}`}
+                    disabled={models.length === 1}
+                    onClick={() => setModels(models.filter((x) => x !== m))}
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="actions">
+              <label className="field inline">
+                Add model
+                <input
+                  value={modelDraft}
+                  placeholder="mock:label or ollama:name"
+                  onChange={(e) => setModelDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addModel();
+                    }
+                  }}
+                />
+              </label>
+              <button type="button" className="btn" onClick={addModel}>
+                Add
+              </button>
+            </div>
+            {name !== current.name || task !== current.task ? (
+              <p className="muted">Save your changes to run them. Run uses the saved prompt.</p>
+            ) : null}
+            {launchError && (
+              <p role="alert" className="error">
+                {launchError}
+              </p>
+            )}
+            {launched && <p role="status" className="success">{launched}</p>}
+            <div className="actions">
+              <button
+                type="button"
+                className="btn primary"
+                disabled={launching || name !== current.name || task !== current.task}
+                onClick={() => void run()}
+              >
+                {launching ? "Starting…" : `Run on ${models.length} ${models.length === 1 ? "model" : "models"}`}
+              </button>
+            </div>
+          </section>
         )}
       </section>
     </div>
