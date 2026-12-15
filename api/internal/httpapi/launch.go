@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Daryl-John/agent-run-console/api/internal/launch"
 	"github.com/Daryl-John/agent-run-console/api/internal/prompts"
 	"github.com/Daryl-John/agent-run-console/api/internal/runs"
 )
@@ -79,6 +80,7 @@ func (s *server) launchRun(w http.ResponseWriter, r *http.Request) {
 		PromptID string   `json:"prompt_id"`
 		Task     string   `json:"task"`
 		Models   []string `json:"models"`
+		Sandbox  string   `json:"sandbox"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		writeErr(w, err)
@@ -88,10 +90,18 @@ func (s *server) launchRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, fmt.Errorf("%w: exactly one of prompt_id or task is required", runs.ErrInvalid))
 		return
 	}
+	sandbox, err := launch.ParseSandbox(in.Sandbox)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 	models, err := s.launcher.ParseModels(in.Models)
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+	for i := range models {
+		models[i].Sandbox = sandbox
 	}
 	if !tokenOK {
 		for _, m := range models {
