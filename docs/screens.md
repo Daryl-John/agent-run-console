@@ -20,7 +20,7 @@ Not built: model picker, New run button, search box, run age, MCP tool count, co
 - **List:** the left column shows saved prompts by name, newest first, with a New prompt button. It shows "Loading prompts…" while loading, a message when there are none, and the error with a Retry button when loading fails. The list loads once and does not refresh by itself.
 - **Editor:** a Name field (up to 200 characters) and a Task field. Save creates a new prompt or replaces the selected one (rename and edit are the same save). A validation error from the API shows next to the form and your input is kept. Other failures show a message in the editor and your input is kept.
 - **Delete:** asks "Delete <name>?" inline with Delete and Cancel buttons.
-- Prompts are stored through `/api/prompts`, in memory only, so they are lost when the API restarts.
+- Prompts are stored through `/api/prompts`: in Postgres when `DATABASE_URL` is set, otherwise in memory and lost when the API restarts.
 
 ### Planned for Prompts
 

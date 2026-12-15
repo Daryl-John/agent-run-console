@@ -17,7 +17,7 @@ Developers who run AI agents and need to see exactly what an agent did when it b
 
 - **Accuracy:** show what happened, and say plainly what is built and what is planned.
 - **Clarity:** a plain, dense, readable interface with loading, empty and error states on every screen.
-- **No surprises about data:** everything stays on your machine. Runs and prompts are kept in memory (runs can use a local Postgres). Hooks send only tool name, repo and branch unless you set `CONSOLE_LOG_IO=1`.
+- **No surprises about data:** everything stays on your machine. Runs and prompts are kept in memory by default, or in your local Postgres if you set `DATABASE_URL`. Hooks send only tool name, repo and branch unless you set `CONSOLE_LOG_IO=1`.
 
 ## Built and planned
 
