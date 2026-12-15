@@ -107,6 +107,7 @@ func main() {
 	launcher.OpenRouterModels = splitList(os.Getenv("CONSOLE_OPENROUTER_MODELS"))
 	launcher.OpenRouterKeySet = os.Getenv("OPENROUTER_API_KEY") != ""
 	launcher.ClaudeCode = os.Getenv("CONSOLE_CLAUDE_CODE") == "1"
+	launcher.CodexEnabled = os.Getenv("CONSOLE_ENABLE_CODEX") == "1"
 	launcher.BaseURL = baseURL(addr)
 	launcher.LaunchToken, launcher.LaunchTokenConfigured, err = launchToken(os.Getenv("CONSOLE_LAUNCH_TOKEN"))
 	if err != nil {

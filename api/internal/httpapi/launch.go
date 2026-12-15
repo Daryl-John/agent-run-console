@@ -142,7 +142,11 @@ func (s *server) launchRun(w http.ResponseWriter, r *http.Request) {
 	}
 	runIDs := make([]string, 0, len(models))
 	for _, m := range models {
-		run, err := s.store.Create(runs.Run{Task: prompt.Task, Source: "console", Model: m.Name})
+		source := "console"
+		if m.Provider == "codex" {
+			source = "codex"
+		}
+		run, err := s.store.Create(runs.Run{Task: prompt.Task, Source: source, Model: m.Name})
 		if err != nil {
 			writeErr(w, err)
 			return
