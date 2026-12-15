@@ -25,11 +25,37 @@ func isLoopback(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// isLocalHost reports whether the Host header is localhost, 127.0.0.1 or
+// [::1], optionally followed by a numeric port, compared case-insensitively.
+// It guards against DNS rebinding and ignores X-Forwarded-Host, Forwarded and
+// X-Forwarded-For on purpose.
+func isLocalHost(r *http.Request) bool {
+	h := strings.ToLower(r.Host)
+	for _, name := range []string{"localhost", "127.0.0.1", "[::1]"} {
+		if h == name {
+			return true
+		}
+		if port, ok := strings.CutPrefix(h, name+":"); ok && port != "" {
+			for _, c := range port {
+				if c < '0' || c > '9' {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
 // launchRun starts one run per model for a prompt. It is loopback-only and
 // requires a JSON content type. See docs/architecture.md, "Launch endpoint security".
 func (s *server) launchRun(w http.ResponseWriter, r *http.Request) {
 	if !isLoopback(r) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "launch is only available from the local machine"})
+		return
+	}
+	if !isLocalHost(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "launch requires a localhost Host header"})
 		return
 	}
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {

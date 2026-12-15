@@ -54,6 +54,7 @@ func launchReq(t *testing.T, h http.Handler, remote, contentType string, body an
 	b, _ := json.Marshal(body)
 	req := httptest.NewRequest("POST", "/api/launch", bytes.NewReader(b))
 	req.RemoteAddr = remote
+	req.Host = "localhost:8080"
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -408,6 +409,74 @@ func TestLaunchWrongContentType(t *testing.T) {
 	}
 	if rec := launchReq(t, e.h, "127.0.0.1:5000", "application/json; charset=utf-8", map[string]any{"models": []string{"mock"}}); rec.Code != http.StatusBadRequest {
 		t.Errorf("charset param: want 400 (past the content type check), got %d", rec.Code)
+	}
+	e.assertNothingCreated(t)
+}
+
+// launchWithHost sends a valid launch body from a loopback peer with the given Host.
+func launchWithHost(t *testing.T, h http.Handler, host string, hdr map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	b, _ := json.Marshal(map[string]any{"task": "t", "models": []string{"mock"}})
+	req := httptest.NewRequest("POST", "/api/launch", bytes.NewReader(b))
+	req.RemoteAddr = "127.0.0.1:5000"
+	req.Host = host
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func assertHostRejected(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("want 403, got %d: %s", rec.Code, rec.Body)
+	}
+	var out map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out["error"] == "" {
+		t.Errorf("want JSON error body, got %q", rec.Body)
+	}
+}
+
+func TestLaunchAllowedHosts(t *testing.T) {
+	for _, host := range []string{"localhost", "localhost:8080", "127.0.0.1", "127.0.0.1:8080", "[::1]", "[::1]:8080", "LocalHost:8080"} {
+		t.Run(host, func(t *testing.T) {
+			e := newLaunchEnv(t, helperScript(t))
+			if rec := launchWithHost(t, e.h, host, nil); rec.Code != http.StatusCreated {
+				t.Fatalf("want 201, got %d: %s", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
+func TestLaunchRejectsBadHosts(t *testing.T) {
+	for _, host := range []string{"evil.example", "evil.example:8080", "", "localhost.evil.example", "127.0.0.1.nip.io", "::1", "localhost.", "localhost:"} {
+		t.Run("host="+host, func(t *testing.T) {
+			e := newLaunchEnv(t, helperScript(t))
+			assertHostRejected(t, launchWithHost(t, e.h, host, nil))
+			e.assertNothingCreated(t)
+		})
+	}
+}
+
+func TestLaunchIgnoresForwardingHeaders(t *testing.T) {
+	e := newLaunchEnv(t, helperScript(t))
+	rec := launchWithHost(t, e.h, "evil.example:8080", map[string]string{
+		"X-Forwarded-Host": "localhost",
+		"Forwarded":        "host=localhost",
+		"X-Forwarded-For":  "127.0.0.1",
+	})
+	assertHostRejected(t, rec)
+	e.assertNothingCreated(t)
+}
+
+func TestLaunchNonLoopbackWithAllowedHost(t *testing.T) {
+	e := newLaunchEnv(t, helperScript(t))
+	rec := launchReq(t, e.h, "192.0.2.1:1234", "application/json", map[string]any{"task": "t", "models": []string{"mock"}})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("want 403, got %d", rec.Code)
 	}
 	e.assertNothingCreated(t)
 }
