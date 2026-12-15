@@ -95,6 +95,7 @@ export default function RunDetail() {
   const live = runs?.find((r) => r.id === selectedId) ?? run;
   const evalResult = live?.eval_result || "—";
 
+  const cost = useMemo(() => runCost(steps), [steps]);
   const selected = steps.find((s) => s.seq === selectedSeq);
   let offset = 0;
   const promptCount = steps.filter(isPrompt).length;
@@ -154,6 +155,7 @@ export default function RunDetail() {
                 note={promptCount > 0 ? `${promptCount} ${promptCount === 1 ? "prompt" : "prompts"}` : undefined}
               />
               <Card label="Errors" value={String(totals.errors)} />
+              {cost !== undefined && <Card label="Cost" value={`$${cost.toFixed(4)}`} />}
             </div>
             <div className="panel">
               <h2>Timeline</h2>
@@ -199,6 +201,18 @@ export default function RunDetail() {
       </section>
     </div>
   );
+}
+
+/** The last result step's total_cost_usd, when the runner recorded a number. */
+function runCost(steps: Step[]): number | undefined {
+  let cost: number | undefined;
+  for (const s of steps) {
+    if (s.kind !== "model" || s.name !== "result") continue;
+    if (typeof s.output !== "object" || s.output === null) continue;
+    const v = (s.output as Record<string, unknown>).total_cost_usd;
+    if (typeof v === "number" && Number.isFinite(v)) cost = v;
+  }
+  return cost;
 }
 
 function isPrompt(s: Step): boolean {

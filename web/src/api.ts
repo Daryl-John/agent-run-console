@@ -88,6 +88,21 @@ export const createPrompt = (input: PromptInput) => sendJSON<Prompt>("POST", "/a
 export const updatePrompt = (id: string, input: PromptInput) =>
   sendJSON<Prompt>("PUT", `/api/prompts/${id}`, input);
 
+export type Sandbox = "read-only" | "workspace-write";
+
+export interface ModelInfo {
+  name: string;
+  provider: string;
+  enabled: boolean;
+}
+
+/** The models a launch accepts. Disabled ones need server configuration. */
+export const listModels = async (signal?: AbortSignal) => {
+  const res = await fetch("/api/models", { signal });
+  if (!res.ok) throw await apiError(res);
+  return res.json() as Promise<ModelInfo[]>;
+};
+
 export interface LaunchResult {
   batch_id: string;
   prompt_id: string;
@@ -95,8 +110,12 @@ export interface LaunchResult {
 }
 
 /** Starts one run per model for a saved prompt. Accepted from the local machine only. */
-export const launchPrompt = (promptId: string, models: string[]) =>
-  sendJSON<LaunchResult>("POST", "/api/launch", { prompt_id: promptId, models });
+export const launchPrompt = (promptId: string, models: string[], sandbox?: Sandbox) =>
+  sendJSON<LaunchResult>("POST", "/api/launch", {
+    prompt_id: promptId,
+    models,
+    ...(sandbox !== undefined && { sandbox }),
+  });
 
 export async function deletePrompt(id: string): Promise<void> {
   const res = await fetch(`/api/prompts/${id}`, { method: "DELETE" });
