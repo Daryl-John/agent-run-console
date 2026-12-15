@@ -1,6 +1,6 @@
 // Package prompts holds saved prompts and their batches: the PromptStore
-// interface and an in-memory implementation. Postgres tables are in
-// db/migrations/002_prompts.sql; a Postgres store is planned.
+// interface with an in-memory and a Postgres implementation. The Postgres
+// tables are in db/migrations/002_prompts.sql.
 package prompts
 
 import (

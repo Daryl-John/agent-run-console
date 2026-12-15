@@ -61,6 +61,19 @@ class DiffRunsTest(unittest.TestCase):
         self.assertIsNone(smoke.diff_runs(before, after))
 
 
+class DiffPromptsTest(unittest.TestCase):
+    PROMPT = {"id": "p1", "name": "n", "task": "t", "created_at": "2026-01-01T00:00:00Z",
+              "updated_at": "2026-01-01T00:00:00Z"}
+
+    def test_identical(self):
+        self.assertIsNone(smoke.diff_prompts(self.PROMPT, dict(self.PROMPT)))
+
+    def test_field_differs(self):
+        after = dict(self.PROMPT, updated_at="2026-01-02T00:00:00Z")
+        self.assertEqual(smoke.diff_prompts(self.PROMPT, after),
+                         "prompt updated_at before='2026-01-01T00:00:00Z' after='2026-01-02T00:00:00Z'")
+
+
 class CheckFinishedTest(unittest.TestCase):
     def test_finished(self):
         smoke.check_finished(make_run())
