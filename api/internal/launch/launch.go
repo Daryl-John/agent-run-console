@@ -36,6 +36,7 @@ type Model struct {
 	Name     string // the string the caller sent, stored as the run's model
 	Provider string // runner --provider
 	Arg      string // runner --model
+	Sandbox  string // claude-code only: read-only or workspace-write
 }
 
 // NeedsToken reports whether launching m requires the launch token. Only mock
@@ -60,6 +61,10 @@ type Launcher struct {
 	LaunchTokenConfigured bool
 	MaxPerLaunch          int
 	MaxConcurrent         int
+	// ClaudeCode enables the claude-code model. Off by default.
+	ClaudeCode    bool
+	Claude        string        // claude executable, default claude
+	ClaudeTimeout time.Duration // per claude-code run, default 10 minutes
 
 	store runs.Store
 
@@ -71,8 +76,9 @@ type Launcher struct {
 }
 
 type child struct {
-	cmd  *exec.Cmd
-	done chan struct{}
+	cmd   *exec.Cmd
+	done  chan struct{}
+	group bool // signal the whole process group (claude-code)
 }
 
 // New returns a Launcher with the default paths and caps. It finishes runs in store.
@@ -80,6 +86,8 @@ func New(store runs.Store) *Launcher {
 	return &Launcher{
 		Python:        "python3",
 		Script:        "../runner/runner.py",
+		Claude:        "claude",
+		ClaudeTimeout: 10 * time.Minute,
 		MaxPerLaunch:  4,
 		MaxConcurrent: 8,
 		store:         store,
@@ -114,6 +122,9 @@ func (l *Launcher) ParseModels(models []string) ([]Model, error) {
 }
 
 func (l *Launcher) parseModel(s string) (Model, bool) {
+	if s == "claude-code" && l.ClaudeCode {
+		return Model{Name: s, Provider: "claude-code", Arg: s}, true
+	}
 	if s == "mock" {
 		return Model{Name: s, Provider: "mock", Arg: s}, true
 	}
@@ -159,6 +170,10 @@ func (l *Launcher) Release(n int) {
 // is released when the child exits or fails to start. A run still running at
 // that point is finished as failed.
 func (l *Launcher) Start(runID string, m Model, task string) {
+	if m.Provider == "claude-code" {
+		l.startClaude(runID, task, m.Sandbox)
+		return
+	}
 	cmd := exec.Command(l.Python, l.Script,
 		"--run-id="+runID, "--provider="+m.Provider, "--model="+m.Arg, "--task="+task)
 	cmd.Env = append(childEnv(os.Environ()), "CONSOLE_API="+l.BaseURL)
@@ -251,7 +266,11 @@ func signalAll(cs []*child, sig syscall.Signal) {
 		select {
 		case <-c.done:
 		default:
-			_ = c.cmd.Process.Signal(sig)
+			if c.group {
+				_ = syscall.Kill(-c.cmd.Process.Pid, sig)
+			} else {
+				_ = c.cmd.Process.Signal(sig)
+			}
 		}
 	}
 }
