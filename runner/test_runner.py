@@ -101,6 +101,15 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(len(finish), 1)
         return out.getvalue(), posts, finish[0]
 
+    def test_run_id_attaches_to_existing_run(self) -> None:
+        with mock.patch.object(runner, "post", wraps=runner.post) as post:
+            self.run_main("--run-id=abc", "--provider=mock")
+        paths = [c.args[0] for c in post.call_args_list]
+        self.assertNotIn("/api/runs", paths)
+        self.assertTrue(paths)
+        self.assertTrue(all(p.startswith("/api/runs/abc/") for p in paths))
+        self.assertEqual(paths[-1], "/api/runs/abc/finish")
+
     def test_pass(self) -> None:
         _, posts, finish = self.run_main("--expect-contains", "(mock)")
         self.assertEqual(finish, {"status": "passed", "eval_result": "pass"})

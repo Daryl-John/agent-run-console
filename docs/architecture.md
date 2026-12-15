@@ -17,10 +17,23 @@ The API persists runs and steps to Postgres when `DATABASE_URL` is set, applying
 
 ## How a run flows
 
-1. A run starts when the runner or the Claude Code hook creates it (`POST /api/runs`). The UI does not start runs. Codex is planned.
+1. A run starts when the runner or the Claude Code hook creates it (`POST /api/runs`), or when a caller on the same machine calls `POST /api/launch`. Launch creates one run per model, records them on one batch, and starts `runner/runner.py --run-id <id>` once per run, so the runner attaches to the run instead of creating its own. The UI does not call it yet (the Prompts screen is planned). Codex is planned.
 2. The runner works through the task. After each model call or tool call it posts a step (`POST /api/runs/{id}/events`).
 3. The API saves the step (in Postgres when `DATABASE_URL` is set, otherwise in memory) and pushes it to every browser watching that run (`GET /api/runs/{id}/stream`, Server-Sent Events).
 4. When the run ends, the runner reports its own status and eval result (`POST /api/runs/{id}/finish`). The runner decides the result: it fails the run if an exception ended it early, the turn cap (`--max-turns`) was reached, any tool step errored, or an `--expect-contains` / `--expect-file` expectation does not hold. Otherwise it passes. It posts the reason as a last `eval_check` step (with `error` set on failure), then finishes with `passed`/`pass` or `failed`/`fail`. Eval suites and the Evals screen are planned.
+
+## Launch endpoint security
+
+`POST /api/launch` starts processes on the host from an API that has no authentication, so it is restricted:
+
+- Loopback callers only. The handler checks the connection's peer address, not `X-Forwarded-For`, and answers 403 to anything else.
+- The body must have `Content-Type: application/json` (415 otherwise), which stops a cross-site form POST from a browser on the same machine. It does not stop DNS rebinding; a `Host` header allowlist is not implemented.
+- Models are an allowlist: `mock`, `mock:<label>` and `ollama:<name>`, where `<name>` is in the `CONSOLE_OLLAMA_MODELS` env var (comma-separated). Anything else is 400, and nothing is created.
+- Caps: at most 4 models per launch (400) and 8 runner processes at once (429, nothing created; launches are rejected, not queued).
+- No shell. The API runs `python3 ../runner/runner.py` with `exec.Command` and each value as its own argument (`--task=<text>`), so task text is never interpreted.
+- On SIGINT or SIGTERM the API sends SIGTERM to every child it started, SIGKILL after 5 s, and marks runs that were still running as failed. A child that exits or fails to start while its run is running also marks it failed.
+
+The endpoint has no auth and must not be exposed beyond the local machine.
 
 ## Model providers
 
