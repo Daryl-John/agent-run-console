@@ -7,7 +7,7 @@
 | UI | React, TypeScript, Vite | built (Run detail); Compare and Evals are planned placeholders | Run list, timeline, step inspector |
 | API | Go (`net/http`) | built; in-memory store by default, Postgres when `DATABASE_URL` is set | Store prompts, batches, runs and steps, ingest events, stream them to the UI over SSE |
 | Database | Postgres | built for prompts, batches, runs and steps, used when `DATABASE_URL` is set | Prompts, batches, runs and steps today. Eval cases and results are planned |
-| Runner | Python | built (`mock`, `ollama` and `anthropic`) | Runs a scripted loop (`mock`, `ollama`) or a model-driven tool loop (`anthropic`) over local demo tools, posting each step as an event |
+| Runner | Python | built (`mock`, `ollama`, `anthropic` and `openrouter`) | Runs a scripted loop (`mock`, `ollama`) or a model-driven tool loop (`anthropic`, `openrouter`) over local demo tools, posting each step as an event |
 | MCP proxy | Python | planned | Sit in front of any MCP server and record every tool call |
 | Infra | Terraform, AWS | planned | Scaffold with no resources. Planned: ECS Fargate (API, runner), RDS Postgres, S3 + CloudFront (UI) |
 
@@ -30,7 +30,7 @@ The API persists prompts, batches, runs and steps to Postgres when `DATABASE_URL
 - The `Host` header must be `localhost`, `127.0.0.1` or `[::1]` (any numeric port, case-insensitive), or the handler answers 403. It reads no forwarding headers (`X-Forwarded-Host`, `Forwarded`, `X-Forwarded-For`). This blocks DNS rebinding. The allowlist applies only to `/api/launch`; the rest of the API does not check `Host` (planned).
 - The body must have `Content-Type: application/json` (415 otherwise), which stops a cross-site form POST from a browser on the same machine.
 - The `X-Launch-Token` header must equal the `CONSOLE_LAUNCH_TOKEN` env var, compared in constant time, or the handler answers 403 with a fixed message and creates nothing. If the variable is unset, the API generates a random token it never prints; then mock and ollama launches work without a header and any other provider is refused with 403 (default-deny). The Vite dev proxy adds the header to `/api/launch` from the same variable, so UI code never holds the token. Runner children do not inherit it. The token is never logged or returned.
-- Models are an allowlist: `mock`, `mock:<label>` and `ollama:<name>`, where `<name>` is in the `CONSOLE_OLLAMA_MODELS` env var (comma-separated). Anything else is 400, and nothing is created.
+- Models are an allowlist: `mock`, `mock:<label>` and `ollama:<name>`, where `<name>` is in the `CONSOLE_OLLAMA_MODELS` env var (comma-separated), and `openrouter:<model>`, where `<model>` is in `CONSOLE_OPENROUTER_MODELS` (comma-separated, empty by default). `openrouter:` models are also 400 while `OPENROUTER_API_KEY` is empty. Anything else is 400, and nothing is created.
 - Caps: at most 4 models per launch (400) and 8 runner processes at once (429, nothing created; launches are rejected, not queued).
 - No shell. The API runs `python3 ../runner/runner.py` with `exec.Command` and each value as its own argument (`--task=<text>`), so task text is never interpreted.
 - On SIGINT or SIGTERM the API sends SIGTERM to every child it started, SIGKILL after 5 s, and marks runs that were still running as failed. A child that exits or fails to start while its run is running also marks it failed.
@@ -44,7 +44,7 @@ The runner talks to one interface with several implementations:
 - `mock`: scripted replies, for tests and demos with no keys (built)
 - `ollama`: a local model on the laptop (built)
 - `anthropic`: a hosted model that picks the tools itself in a loop capped by `--max-turns` and `--max-run-tokens` (built; needs `ANTHROPIC_API_KEY`)
-- `openai`: a hosted model (planned)
+- `openrouter`: a hosted model through OpenRouter that picks the tools itself, with the same caps (built; needs `OPENROUTER_API_KEY`)
 
 Planned: the public demo uses hosted models, so it works when the laptop is off.
 

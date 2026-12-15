@@ -10,6 +10,7 @@ Standard library only, so it runs anywhere:
     python3 runner/runner.py --provider ollama --model <name>
     python3 runner/runner.py --run-id <id>    # work a run the API already created (used by POST /api/launch)
     ANTHROPIC_API_KEY=... python3 runner/runner.py --provider anthropic
+    OPENROUTER_API_KEY=... python3 runner/runner.py --provider openrouter --model <id>
 
 The run passes only if no step errored and the optional expectations hold:
     python3 runner/runner.py --expect-contains "reply" --expect-file out.txt --max-turns 5
@@ -25,6 +26,7 @@ import time
 import urllib.request
 
 import anthropic_provider
+import openrouter_provider
 from tools import TOOLS
 
 API = os.environ.get("CONSOLE_API", "http://localhost:8080")
@@ -63,7 +65,7 @@ def call_ollama(model: str, prompt: str) -> tuple[str, int, int]:
 
 
 PROVIDERS = {"mock": call_mock, "ollama": call_ollama}
-# Planned: "anthropic" and "openai" (hosted models for the public demo).
+# "anthropic" and "openrouter" are hosted providers with their own loops (see main).
 
 
 # --- the run -----------------------------------------------------------------
@@ -145,7 +147,7 @@ def tool_step(run_id: str, name: str, args: dict, state: RunState) -> dict:
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--task", default="Triage support ticket")
-    p.add_argument("--provider", choices=sorted([*PROVIDERS, "anthropic"]), default="mock")
+    p.add_argument("--provider", choices=sorted([*PROVIDERS, "anthropic", "openrouter"]), default="mock")
     p.add_argument("--model", default=None)
     p.add_argument("--run-id", default=None, metavar="ID",
                    help="attach to this existing run instead of creating one")
@@ -155,7 +157,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--max-turns", type=int, default=10, metavar="N",
                    help="maximum number of model calls (default 10)")
     p.add_argument("--max-run-tokens", type=int, default=50000, metavar="N",
-                   help="anthropic only: stop before a model call once input+output tokens reach N; "
+                   help="anthropic and openrouter only: stop before a model call once input+output tokens reach N; "
                         "one call can overshoot (default 50000)")
     a = p.parse_args(argv)
     if a.max_turns < 1:
@@ -165,6 +167,12 @@ def main(argv: list[str] | None = None) -> None:
     key = os.environ.get("ANTHROPIC_API_KEY", "")
     if a.provider == "anthropic" and not key:
         sys.exit("ANTHROPIC_API_KEY is not set; export it to use --provider anthropic")
+    or_key = os.environ.get("OPENROUTER_API_KEY", "")
+    if a.provider == "openrouter":
+        if not or_key:
+            sys.exit("OPENROUTER_API_KEY is not set; export it to use --provider openrouter")
+        if not a.model:
+            p.error("--model is required for --provider openrouter")
     a.model = (anthropic_provider.resolve_model(a.model) if a.provider == "anthropic"
                else a.model or "mock")
 
@@ -174,8 +182,10 @@ def main(argv: list[str] | None = None) -> None:
         rid = post("/api/runs", {"task": a.task, "model": a.model, "source": "console"})["id"]
     print(f"run {rid} started")
 
-    if a.provider == "anthropic":
-        ok = anthropic_provider.run_loop(post, rid, a.task, a.model, key, a.max_turns, a.max_run_tokens)
+    if a.provider in ("anthropic", "openrouter"):
+        loop = anthropic_provider.run_loop if a.provider == "anthropic" else openrouter_provider.run_loop
+        ok = loop(post, rid, a.task, a.model, key if a.provider == "anthropic" else or_key,
+                  a.max_turns, a.max_run_tokens)
         post(f"/api/runs/{rid}/finish", {"status": "passed" if ok else "failed",
                                          "eval_result": "pass" if ok else "fail"})
         print(f"run {rid} finished")

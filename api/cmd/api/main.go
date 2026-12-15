@@ -104,6 +104,8 @@ func main() {
 	}
 	launcher := launch.New(store)
 	launcher.OllamaModels = splitList(os.Getenv("CONSOLE_OLLAMA_MODELS"))
+	launcher.OpenRouterModels = splitList(os.Getenv("CONSOLE_OPENROUTER_MODELS"))
+	launcher.OpenRouterKeySet = os.Getenv("OPENROUTER_API_KEY") != ""
 	launcher.BaseURL = baseURL(addr)
 	launcher.LaunchToken, launcher.LaunchTokenConfigured, err = launchToken(os.Getenv("CONSOLE_LAUNCH_TOKEN"))
 	if err != nil {

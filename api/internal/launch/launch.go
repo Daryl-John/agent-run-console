@@ -50,7 +50,11 @@ type Launcher struct {
 	Script       string   // runner script, default ../runner/runner.py
 	BaseURL      string   // passed to children as CONSOLE_API
 	OllamaModels []string // names allowed after "ollama:"
-	LaunchToken  string   // required X-Launch-Token value; never logged or returned
+	// OpenRouterModels are the ids allowed after "openrouter:". They are only
+	// accepted while OpenRouterKeySet is true. The key itself is never stored.
+	OpenRouterModels []string
+	OpenRouterKeySet bool
+	LaunchToken      string // required X-Launch-Token value; never logged or returned
 	// LaunchTokenConfigured is false when LaunchToken was generated, so
 	// only models that do not need a token may be launched without it.
 	LaunchTokenConfigured bool
@@ -120,6 +124,13 @@ func (l *Launcher) parseModel(s string) (Model, bool) {
 		for _, allowed := range l.OllamaModels {
 			if name == allowed {
 				return Model{Name: s, Provider: "ollama", Arg: name}, true
+			}
+		}
+	}
+	if name, ok := strings.CutPrefix(s, "openrouter:"); ok && l.OpenRouterKeySet {
+		for _, allowed := range l.OpenRouterModels {
+			if name == allowed {
+				return Model{Name: s, Provider: "openrouter", Arg: name}, true
 			}
 		}
 	}
