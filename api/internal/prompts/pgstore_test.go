@@ -72,7 +72,7 @@ func newTestSchema(t *testing.T) func() *PGStore {
 			t.Fatal("open connection pool failed")
 		}
 		t.Cleanup(pool.Close) // runs before the schema is dropped
-		return &PGStore{pool: pool}
+		return &PGStore{pool: pool, runIDs: map[string][]string{}}
 	}
 
 	files, err := filepath.Glob("../../../db/migrations/*.sql")
@@ -113,12 +113,12 @@ func TestPGStoreSurvivesReopen(t *testing.T) {
 	if p, err = s1.Update(p.ID, Prompt{Name: "n2", Task: "t2"}); err != nil {
 		t.Fatal(err)
 	}
-	b1, err := s1.CreateBatch(p.ID)
+	b1, err := s1.CreateBatch(p.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(2 * time.Millisecond)
-	b2, err := s1.CreateBatch(p.ID)
+	b2, err := s1.CreateBatch(p.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

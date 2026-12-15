@@ -27,10 +27,12 @@ type Prompt struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// Batch is one launch of a prompt.
+// Batch is one launch of a prompt. RunIDs are the runs it started, in launch
+// order; the link is kept here, in memory, not on the run.
 type Batch struct {
 	ID        string    `json:"id"`
 	PromptID  string    `json:"prompt_id"`
+	RunIDs    []string  `json:"run_ids"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -41,7 +43,7 @@ type PromptStore interface {
 	List() ([]Prompt, error)
 	Update(id string, p Prompt) (Prompt, error)
 	Delete(id string) error
-	CreateBatch(promptID string) (Batch, error)
+	CreateBatch(promptID string, runIDs []string) (Batch, error)
 	ListBatches(promptID string) ([]Batch, error)
 }
 
@@ -125,13 +127,13 @@ func (m *MemStore) Delete(id string) error {
 	return nil
 }
 
-func (m *MemStore) CreateBatch(promptID string) (Batch, error) {
+func (m *MemStore) CreateBatch(promptID string, runIDs []string) (Batch, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.prompts[promptID]; !ok {
 		return Batch{}, ErrNotFound
 	}
-	b := Batch{ID: newID(), PromptID: promptID, CreatedAt: time.Now().UTC()}
+	b := Batch{ID: newID(), PromptID: promptID, RunIDs: append([]string{}, runIDs...), CreatedAt: time.Now().UTC()}
 	m.batches[promptID] = append(m.batches[promptID], b)
 	return b, nil
 }

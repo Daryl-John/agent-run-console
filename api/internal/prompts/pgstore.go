@@ -7,6 +7,7 @@ import (
 	"log"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -23,9 +24,13 @@ var uuidShape = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 // carries no driver text, row data or connection string.
 var errDatabase = errors.New("database error")
 
-// PGStore is a Postgres-backed PromptStore.
+// PGStore is a Postgres-backed PromptStore. The batches table has no run_ids
+// column, so a batch's RunIDs are kept in memory and are lost on restart.
 type PGStore struct {
 	pool *pgxpool.Pool
+
+	mu     sync.Mutex
+	runIDs map[string][]string // by batch id
 }
 
 var _ PromptStore = (*PGStore)(nil)
@@ -41,7 +46,7 @@ func NewPGStore(ctx context.Context, databaseURL string) (*PGStore, error) {
 		pool.Close()
 		return nil, err
 	}
-	return &PGStore{pool: pool}, nil
+	return &PGStore{pool: pool, runIDs: map[string][]string{}}, nil
 }
 
 // Close releases the connection pool.
@@ -170,11 +175,11 @@ func (s *PGStore) Delete(id string) error {
 	return nil
 }
 
-func (s *PGStore) CreateBatch(promptID string) (Batch, error) {
+func (s *PGStore) CreateBatch(promptID string, runIDs []string) (Batch, error) {
 	if !uuidShape.MatchString(promptID) {
 		return Batch{}, ErrNotFound
 	}
-	b := Batch{ID: newID(), PromptID: promptID, CreatedAt: time.Now().UTC().Truncate(time.Microsecond)}
+	b := Batch{ID: newID(), PromptID: promptID, RunIDs: append([]string{}, runIDs...), CreatedAt: time.Now().UTC().Truncate(time.Microsecond)}
 	ctx, cancel := callCtx()
 	defer cancel()
 	_, err := s.pool.Exec(ctx, `INSERT INTO batches (id, prompt_id, created_at) VALUES ($1, $2, $3)`,
@@ -186,6 +191,9 @@ func (s *PGStore) CreateBatch(promptID string) (Batch, error) {
 	if err != nil {
 		return Batch{}, dbErr("create batch", err)
 	}
+	s.mu.Lock()
+	s.runIDs[b.ID] = append([]string{}, runIDs...)
+	s.mu.Unlock()
 	return b, nil
 }
 
@@ -215,6 +223,9 @@ func (s *PGStore) ListBatches(promptID string) ([]Batch, error) {
 			return nil, dbErr("list batches scan", err)
 		}
 		b.CreatedAt = b.CreatedAt.UTC()
+		s.mu.Lock()
+		b.RunIDs = append([]string{}, s.runIDs[b.ID]...)
+		s.mu.Unlock()
 		out = append(out, b)
 	}
 	if err := rows.Err(); err != nil {

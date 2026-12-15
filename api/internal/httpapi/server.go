@@ -9,13 +9,14 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Daryl-John/agent-run-console/api/internal/launch"
 	"github.com/Daryl-John/agent-run-console/api/internal/prompts"
 	"github.com/Daryl-John/agent-run-console/api/internal/runs"
 )
 
 // New returns the API's HTTP handler.
-func New(store runs.Store, ps prompts.PromptStore) http.Handler {
-	s := &server{store: store, prompts: ps}
+func New(store runs.Store, ps prompts.PromptStore, l *launch.Launcher) http.Handler {
+	s := &server{store: store, prompts: ps, launcher: l}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /api/runs", s.listRuns)
@@ -30,12 +31,14 @@ func New(store runs.Store, ps prompts.PromptStore) http.Handler {
 	mux.HandleFunc("PUT /api/prompts/{id}", s.updatePrompt)
 	mux.HandleFunc("DELETE /api/prompts/{id}", s.deletePrompt)
 	mux.HandleFunc("GET /api/prompts/{id}/batches", s.listBatches)
+	mux.HandleFunc("POST /api/launch", s.launchRun)
 	return mux
 }
 
 type server struct {
-	store   runs.Store
-	prompts prompts.PromptStore
+	store    runs.Store
+	prompts  prompts.PromptStore
+	launcher *launch.Launcher
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -54,7 +57,9 @@ func writeErr(w http.ResponseWriter, err error) {
 		code = http.StatusNotFound
 	case errors.Is(err, runs.ErrAlreadyFinished):
 		code = http.StatusConflict
-	case errors.Is(err, runs.ErrInvalid), errors.Is(err, prompts.ErrInvalid):
+	case errors.Is(err, launch.ErrBusy):
+		code = http.StatusTooManyRequests
+	case errors.Is(err, runs.ErrInvalid), errors.Is(err, prompts.ErrInvalid), errors.Is(err, launch.ErrInvalid):
 		code = http.StatusBadRequest
 	}
 	writeJSON(w, code, map[string]string{"error": err.Error()})
