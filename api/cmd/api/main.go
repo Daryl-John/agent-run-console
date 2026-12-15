@@ -6,13 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Daryl-John/agent-run-console/api/internal/httpapi"
+	"github.com/Daryl-John/agent-run-console/api/internal/launch"
 	"github.com/Daryl-John/agent-run-console/api/internal/migrate"
 	"github.com/Daryl-John/agent-run-console/api/internal/prompts"
 	"github.com/Daryl-John/agent-run-console/api/internal/runs"
@@ -84,9 +89,49 @@ func main() {
 	} else {
 		log.Print("store: postgres")
 	}
-	handler := httpapi.New(store, prompts.NewMemStore())
+	launcher := launch.New(store)
+	launcher.OllamaModels = splitList(os.Getenv("CONSOLE_OLLAMA_MODELS"))
+	launcher.BaseURL = baseURL(addr)
+	handler := httpapi.New(store, prompts.NewMemStore(), launcher)
+	srv := newServer(addr, handler)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	log.Printf("agent-run-console api listening on %s", addr)
-	err = newServer(addr, handler).ListenAndServe()
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+	select {
+	case err = <-errc:
+	case <-ctx.Done():
+		log.Print("shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = srv.Shutdown(shutdownCtx)
+		cancel()
+		err = nil
+	}
+	launcher.Shutdown(context.Background())
 	closeStore()
-	log.Fatal(err)
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+// splitList splits a comma-separated list, trimming entries and dropping empty ones.
+func splitList(s string) []string {
+	var out []string
+	for _, v := range strings.Split(s, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// baseURL is the address launched runners use to reach this API: loopback on
+// the port from addr.
+func baseURL(addr string) string {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		port = "8080"
+	}
+	return "http://127.0.0.1:" + port
 }

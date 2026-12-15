@@ -8,6 +8,7 @@ through MCP) replaces the script in roadmap step 3.
 Standard library only, so it runs anywhere:
     python3 runner/runner.py --task "Triage support ticket" --provider mock
     python3 runner/runner.py --provider ollama --model <name>
+    python3 runner/runner.py --run-id <id>    # work a run the API already created (used by POST /api/launch)
     ANTHROPIC_API_KEY=... python3 runner/runner.py --provider anthropic
 
 The run passes only if no step errored and the optional expectations hold:
@@ -146,6 +147,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--task", default="Triage support ticket")
     p.add_argument("--provider", choices=sorted([*PROVIDERS, "anthropic"]), default="mock")
     p.add_argument("--model", default=None)
+    p.add_argument("--run-id", default=None, metavar="ID",
+                   help="attach to this existing run instead of creating one")
     p.add_argument("--expect-contains", metavar="TEXT",
                    help="the final answer must contain TEXT (case-sensitive)")
     p.add_argument("--expect-file", metavar="PATH", help="PATH must exist as a file when the run ends")
@@ -165,8 +168,10 @@ def main(argv: list[str] | None = None) -> None:
     a.model = (anthropic_provider.resolve_model(a.model) if a.provider == "anthropic"
                else a.model or "mock")
 
-    run = post("/api/runs", {"task": a.task, "model": a.model, "source": "console"})
-    rid = run["id"]
+    if a.run_id:
+        rid = a.run_id
+    else:
+        rid = post("/api/runs", {"task": a.task, "model": a.model, "source": "console"})["id"]
     print(f"run {rid} started")
 
     if a.provider == "anthropic":
