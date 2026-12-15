@@ -27,7 +27,8 @@ The API persists prompts, batches, runs and steps to Postgres when `DATABASE_URL
 `POST /api/launch` starts processes on the host from an API that has no authentication, so it is restricted:
 
 - Loopback callers only. The handler checks the connection's peer address, not `X-Forwarded-For`, and answers 403 to anything else.
-- The body must have `Content-Type: application/json` (415 otherwise), which stops a cross-site form POST from a browser on the same machine. It does not stop DNS rebinding; a `Host` header allowlist is not implemented.
+- The `Host` header must be `localhost`, `127.0.0.1` or `[::1]` (any numeric port, case-insensitive), or the handler answers 403. It reads no forwarding headers (`X-Forwarded-Host`, `Forwarded`, `X-Forwarded-For`). This blocks DNS rebinding. The allowlist applies only to `/api/launch`; the rest of the API does not check `Host` (planned).
+- The body must have `Content-Type: application/json` (415 otherwise), which stops a cross-site form POST from a browser on the same machine.
 - Models are an allowlist: `mock`, `mock:<label>` and `ollama:<name>`, where `<name>` is in the `CONSOLE_OLLAMA_MODELS` env var (comma-separated). Anything else is 400, and nothing is created.
 - Caps: at most 4 models per launch (400) and 8 runner processes at once (429, nothing created; launches are rejected, not queued).
 - No shell. The API runs `python3 ../runner/runner.py` with `exec.Command` and each value as its own argument (`--task=<text>`), so task text is never interpreted.
