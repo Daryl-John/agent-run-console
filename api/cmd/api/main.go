@@ -81,11 +81,16 @@ func migrateDatabase(ctx context.Context, databaseURL string) error {
 	return nil
 }
 
-func main() {
-	addr := os.Getenv("ADDR")
-	if addr == "" {
-		addr = ":8080"
+// listenAddr is the API listen address: env when set, otherwise loopback only.
+func listenAddr(env string) string {
+	if env == "" {
+		return "127.0.0.1:8080"
 	}
+	return env
+}
+
+func main() {
+	addr := listenAddr(os.Getenv("ADDR"))
 	store, promptStore, closeStore, err := openStores(context.Background(), os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatal(err)

@@ -36,7 +36,7 @@ Use `npm ci`, not `npm install`: the lockfile is committed. A fresh git worktree
 ## Run it locally
 
 ```bash
-# API on :8080 (override with ADDR=:18080). Runs and prompts live in memory and vanish on restart.
+# API on 127.0.0.1:8080 (override with ADDR=:18080; ADDR=:8080 listens on all interfaces). Runs and prompts live in memory and vanish on restart.
 cd api && go run ./cmd/api
 
 # Same, on Postgres: `docker compose up -d db`, then set DATABASE_URL. The API applies pending db/migrations at start (so run it from api/), and fails fast if it can't connect or migrate.
@@ -49,14 +49,14 @@ cd api && TEST_DATABASE_URL='postgres://console:console@localhost:5432/console_t
 docker compose up -d db
 DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable' python3 runner/smoke.py
 
-# UI on :5173. Vite proxies /api to localhost:8080.
+# UI on :5173. Vite proxies /api to 127.0.0.1:8080.
 cd web && npm run dev
 
 # Demo run with the mock model, no keys needed. CONSOLE_API sets the API address.
 python3 runner/runner.py --task "Triage support ticket" --provider mock
 ```
 
-If you run the API on another port, set `CONSOLE_API=http://localhost:<port>` for the runner and hook. The UI's proxy target is fixed at 8080 in `web/vite.config.ts`.
+If you run the API on another port, set `CONSOLE_API=http://localhost:<port>` for the runner and hook. The UI's proxy target is fixed at 127.0.0.1:8080 in `web/vite.config.ts`.
 
 When you start a server to test something, use the port the factory gave you, and stop it by its pid when you are done. Never use broad `pkill` patterns.
 

@@ -90,7 +90,7 @@ Run each command in its own terminal, from the repo root.
 
 ```bash
 # 1. API (in-memory store by default; see Postgres below)
-(cd api && go run ./cmd/api)          # http://localhost:8080
+(cd api && go run ./cmd/api)          # http://127.0.0.1:8080
 
 # 2. UI
 (cd web && npm ci && npm run dev)     # http://localhost:5173
@@ -104,7 +104,7 @@ python3 runner/runner.py --provider mock --expect-contains "(mock)"
 
 The runner also takes `--expect-file PATH` (the file must exist when the run ends) and `--max-turns N` (cap on model calls, default 10). A run passes only if no step errored and every check holds; the reason is recorded as a last `eval_check` step. `get_customer` times out at random on purpose, so some demo runs fail.
 
-`ADDR` sets the API listen address (default `:8080`). `CONSOLE_API` sets the API address for the runner and hook. The UI's proxy target is fixed at `localhost:8080`.
+`ADDR` sets the API listen address (default `127.0.0.1:8080`, loopback only; `ADDR=:8080` listens on all interfaces, which exposes the unauthenticated API to the network). `CONSOLE_API` sets the API address for the runner and hook. The UI's proxy target is fixed at `127.0.0.1:8080`.
 
 ### Postgres
 
