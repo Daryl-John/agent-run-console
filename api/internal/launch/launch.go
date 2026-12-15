@@ -38,14 +38,24 @@ type Model struct {
 	Arg      string // runner --model
 }
 
+// NeedsToken reports whether launching m requires the launch token. Only mock
+// and ollama are exempt; every other provider is denied by default.
+func (m Model) NeedsToken() bool {
+	return m.Provider != "mock" && m.Provider != "ollama"
+}
+
 // Launcher starts and tracks runner processes. Set the exported fields before use.
 type Launcher struct {
-	Python        string   // interpreter, default python3
-	Script        string   // runner script, default ../runner/runner.py
-	BaseURL       string   // passed to children as CONSOLE_API
-	OllamaModels  []string // names allowed after "ollama:"
-	MaxPerLaunch  int
-	MaxConcurrent int
+	Python       string   // interpreter, default python3
+	Script       string   // runner script, default ../runner/runner.py
+	BaseURL      string   // passed to children as CONSOLE_API
+	OllamaModels []string // names allowed after "ollama:"
+	LaunchToken  string   // required X-Launch-Token value; never logged or returned
+	// LaunchTokenConfigured is false when LaunchToken was generated, so
+	// only models that do not need a token may be launched without it.
+	LaunchTokenConfigured bool
+	MaxPerLaunch          int
+	MaxConcurrent         int
 
 	store runs.Store
 
@@ -140,7 +150,7 @@ func (l *Launcher) Release(n int) {
 func (l *Launcher) Start(runID string, m Model, task string) {
 	cmd := exec.Command(l.Python, l.Script,
 		"--run-id="+runID, "--provider="+m.Provider, "--model="+m.Arg, "--task="+task)
-	cmd.Env = append(os.Environ(), "CONSOLE_API="+l.BaseURL)
+	cmd.Env = append(childEnv(os.Environ()), "CONSOLE_API="+l.BaseURL)
 	// Stdout and stderr stay nil: the child writes to /dev/null.
 	// Own process group, so a Ctrl-C at the terminal reaches only the API,
 	// which then stops the children in Shutdown.
@@ -233,4 +243,15 @@ func signalAll(cs []*child, sig syscall.Signal) {
 			_ = c.cmd.Process.Signal(sig)
 		}
 	}
+}
+
+// childEnv drops CONSOLE_LAUNCH_TOKEN so runners never see the launch token.
+func childEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, e := range env {
+		if !strings.HasPrefix(e, "CONSOLE_LAUNCH_TOKEN=") {
+			out = append(out, e)
+		}
+	}
+	return out
 }

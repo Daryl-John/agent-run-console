@@ -49,6 +49,9 @@ cd api && TEST_DATABASE_URL='postgres://console:console@localhost:5432/console_t
 docker compose up -d db
 DATABASE_URL='postgres://console:console@localhost:5432/console?sslmode=disable' python3 runner/smoke.py
 
+# Launch token: POST /api/launch needs the X-Launch-Token header to match CONSOLE_LAUNCH_TOKEN.
+# Export it in both shells (e.g. export CONSOLE_LAUNCH_TOKEN=$(openssl rand -hex 16)); the Vite proxy adds the header. Unset: only mock and ollama launches work.
+
 # UI on :5173. Vite proxies /api to 127.0.0.1:8080.
 cd web && npm run dev
 

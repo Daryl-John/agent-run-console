@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"crypto/subtle"
 	"fmt"
 	"mime"
 	"net"
@@ -47,6 +48,11 @@ func isLocalHost(r *http.Request) bool {
 	return false
 }
 
+// denyLaunch answers 403 with one fixed message for a missing or wrong token.
+func denyLaunch(w http.ResponseWriter) {
+	writeJSON(w, http.StatusForbidden, map[string]string{"error": "launch requires a valid launch token"})
+}
+
 // launchRun starts one run per model for a prompt. It is loopback-only and
 // requires a JSON content type. See docs/architecture.md, "Launch endpoint security".
 func (s *server) launchRun(w http.ResponseWriter, r *http.Request) {
@@ -60,6 +66,13 @@ func (s *server) launchRun(w http.ResponseWriter, r *http.Request) {
 	}
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
 		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type must be application/json"})
+		return
+	}
+	got := r.Header.Get("X-Launch-Token")
+	tokenOK := s.launcher.LaunchToken != "" &&
+		subtle.ConstantTimeCompare([]byte(got), []byte(s.launcher.LaunchToken)) == 1
+	if s.launcher.LaunchTokenConfigured && !tokenOK {
+		denyLaunch(w)
 		return
 	}
 	var in struct {
@@ -79,6 +92,14 @@ func (s *server) launchRun(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+	if !tokenOK {
+		for _, m := range models {
+			if m.NeedsToken() {
+				denyLaunch(w)
+				return
+			}
+		}
 	}
 	var prompt prompts.Prompt
 	if in.PromptID != "" {

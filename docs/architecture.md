@@ -24,17 +24,18 @@ The API persists prompts, batches, runs and steps to Postgres when `DATABASE_URL
 
 ## Launch endpoint security
 
-`POST /api/launch` starts processes on the host from an API that has no authentication, so it is restricted:
+`POST /api/launch` starts processes on the host from an API with no general authentication, so it is restricted:
 
 - Loopback callers only. The handler checks the connection's peer address, not `X-Forwarded-For`, and answers 403 to anything else.
 - The `Host` header must be `localhost`, `127.0.0.1` or `[::1]` (any numeric port, case-insensitive), or the handler answers 403. It reads no forwarding headers (`X-Forwarded-Host`, `Forwarded`, `X-Forwarded-For`). This blocks DNS rebinding. The allowlist applies only to `/api/launch`; the rest of the API does not check `Host` (planned).
 - The body must have `Content-Type: application/json` (415 otherwise), which stops a cross-site form POST from a browser on the same machine.
+- The `X-Launch-Token` header must equal the `CONSOLE_LAUNCH_TOKEN` env var, compared in constant time, or the handler answers 403 with a fixed message and creates nothing. If the variable is unset, the API generates a random token it never prints; then mock and ollama launches work without a header and any other provider is refused with 403 (default-deny). The Vite dev proxy adds the header to `/api/launch` from the same variable, so UI code never holds the token. Runner children do not inherit it. The token is never logged or returned.
 - Models are an allowlist: `mock`, `mock:<label>` and `ollama:<name>`, where `<name>` is in the `CONSOLE_OLLAMA_MODELS` env var (comma-separated). Anything else is 400, and nothing is created.
 - Caps: at most 4 models per launch (400) and 8 runner processes at once (429, nothing created; launches are rejected, not queued).
 - No shell. The API runs `python3 ../runner/runner.py` with `exec.Command` and each value as its own argument (`--task=<text>`), so task text is never interpreted.
 - On SIGINT or SIGTERM the API sends SIGTERM to every child it started, SIGKILL after 5 s, and marks runs that were still running as failed. A child that exits or fails to start while its run is running also marks it failed.
 
-The endpoint has no auth and must not be exposed beyond the local machine.
+The rest of the API has no auth, and the API must not be exposed beyond the local machine.
 
 ## Model providers
 
