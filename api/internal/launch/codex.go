@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -27,6 +28,20 @@ const (
 func codexArgs(bin, sandbox, dir, task string) []string {
 	return []string{bin, "exec", "--json", "--ephemeral", "--skip-git-repo-check",
 		"--sandbox", sandbox, "-C", dir, "--", task}
+}
+
+// codexEnv is childEnv without the OpenAI API-key variables, so codex uses the
+// machine's ChatGPT login.
+func codexEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, e := range childEnv(env) {
+		if !strings.HasPrefix(e, "OPENAI_API_KEY=") &&
+			!strings.HasPrefix(e, "CODEX_ACCESS_TOKEN=") &&
+			!strings.HasPrefix(e, "CODEX_API_KEY=") {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // startCodex runs codex exec in a fresh scratch dir, turns its JSONL output
@@ -49,7 +64,7 @@ func (l *Launcher) startCodex(runID string, m Model, task string) {
 	pr, pw := io.Pipe()
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = dir
-	cmd.Env = childEnv(os.Environ())
+	cmd.Env = codexEnv(os.Environ())
 	// Stdin and stderr stay nil: EOF in, /dev/null out.
 	cmd.Stdout = pw
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
