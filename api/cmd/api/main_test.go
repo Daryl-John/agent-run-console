@@ -89,3 +89,21 @@ func TestBaseURLDefaultListenAddr(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestLaunchToken(t *testing.T) {
+	tok, configured, err := launchToken("  abc  ")
+	if err != nil || tok != "abc" || !configured {
+		t.Fatalf("set value: %q %v %v", tok, configured, err)
+	}
+	seen := map[string]bool{}
+	for _, env := range []string{"", "   ", "\t\n"} {
+		tok, configured, err := launchToken(env)
+		if err != nil || configured || len(tok) < 32 {
+			t.Fatalf("env %q: %q %v %v", env, tok, configured, err)
+		}
+		if seen[tok] {
+			t.Fatalf("generated token repeated: %q", tok)
+		}
+		seen[tok] = true
+	}
+}

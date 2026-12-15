@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -103,6 +105,15 @@ func main() {
 	launcher := launch.New(store)
 	launcher.OllamaModels = splitList(os.Getenv("CONSOLE_OLLAMA_MODELS"))
 	launcher.BaseURL = baseURL(addr)
+	launcher.LaunchToken, launcher.LaunchTokenConfigured, err = launchToken(os.Getenv("CONSOLE_LAUNCH_TOKEN"))
+	if err != nil {
+		log.Fatal("cannot generate launch token")
+	}
+	if launcher.LaunchTokenConfigured {
+		log.Print("launch token: configured")
+	} else {
+		log.Print("launch token: not set, agent-CLI launches disabled")
+	}
 	handler := httpapi.New(store, promptStore, launcher)
 	srv := newServer(addr, handler)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -145,4 +156,18 @@ func baseURL(addr string) string {
 		port = "8080"
 	}
 	return "http://127.0.0.1:" + port
+}
+
+// launchToken returns the launch token from env, trimmed. An empty value means
+// unset: it returns a random token and configured=false. The caller must never
+// log the token.
+func launchToken(env string) (token string, configured bool, err error) {
+	if t := strings.TrimSpace(env); t != "" {
+		return t, true, nil
+	}
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", false, err
+	}
+	return hex.EncodeToString(b), false, nil
 }
