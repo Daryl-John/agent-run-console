@@ -1,6 +1,6 @@
 # Screens
 
-The UI has three tabs in the top bar, next to the title: Runs, Compare and Evals. Only Runs is built. Compare and Evals are labelled "planned" and show a placeholder.
+The UI has four tabs in the top bar, next to the title: Runs, Prompts, Compare and Evals. Runs and Prompts are built. Compare and Evals are labelled "planned" and show a placeholder.
 
 ## Run detail (Runs tab, built)
 
@@ -14,6 +14,17 @@ The UI has three tabs in the top bar, next to the title: Runs, Compare and Evals
 ### Planned for Run detail
 
 Not built: model picker, New run button, search box, run age, MCP tool count, cost card, retry highlighting, Replay and "Compare with…" buttons, and an MCP server and status line in the step panel.
+
+## Prompts (built: save, edit, delete)
+
+- **List:** the left column shows saved prompts by name, newest first, with a New prompt button. It shows "Loading prompts…" while loading, a message when there are none, and the error with a Retry button when loading fails. The list loads once and does not refresh by itself.
+- **Editor:** a Name field (up to 200 characters) and a Task field. Save creates a new prompt or replaces the selected one (rename and edit are the same save). A validation error from the API shows next to the form and your input is kept. Other failures show a message in the editor and your input is kept.
+- **Delete:** asks "Delete <name>?" inline with Delete and Cancel buttons.
+- Prompts are stored through `/api/prompts`: in Postgres when `DATABASE_URL` is set, otherwise in memory and lost when the API restarts.
+
+### Planned for Prompts
+
+Not built: the model picker and Run button, live side-by-side lanes for each model, and per-prompt batch history.
 
 ## Compare (planned)
 

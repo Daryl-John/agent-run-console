@@ -22,8 +22,8 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | Run detail screen | built | Run list, summary cards, timeline, step input and output |
 | Python runner (`mock`, `ollama` and `anthropic` providers) | built | Demo tools with fake data. `mock` and `ollama` run a script and finish each run as passed or failed: step errors, the turn cap and optional `--expect-contains` / `--expect-file` checks decide. `anthropic` runs a model-driven tool loop |
 | Claude Code hooks (`SessionStart`, `UserPromptSubmit`, `PostToolUse`, `SessionEnd`) | built | Session start opens the run and session end finishes it as `done`; each tool call sends tool name, repo and branch; inputs and outputs, and user prompts (as `user_prompt` steps), only with `CONSOLE_LOG_IO=1`, redacted (best-effort) and truncated, see the [hook README](integrations/claude-code/README.md#inputs-and-outputs-console_log_io1) |
-| Saved prompts API (`/api/prompts`) | built | Persisted in Postgres when `DATABASE_URL` is set, otherwise in memory and lost on restart; Prompts screen planned |
-| Batch launch API (`POST /api/launch`) | built | API only: one prompt on several models, one run per model, loopback callers only, no auth. Models are `mock`, `mock:<label>` and `ollama:<name>` for names in `CONSOLE_OLLAMA_MODELS` (comma-separated). Prompts screen planned |
+| Saved prompts API (`/api/prompts`) | built | Persisted in Postgres when `DATABASE_URL` is set, otherwise in memory and lost on restart |
+| Batch launch API (`POST /api/launch`) | built | API only: one prompt on several models, one run per model, loopback callers only, no auth. Models are `mock`, `mock:<label>` and `ollama:<name>` for names in `CONSOLE_OLLAMA_MODELS` (comma-separated). The Prompts screen has no model picker or Run button yet (planned) |
 | Compare screen | planned | Placeholder in the UI |
 | Evals screen | planned | Placeholder in the UI |
 | Replay / rerun with another model | planned | |
@@ -46,6 +46,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | Screen | Status | What it shows |
 | --- | --- | --- |
 | Run detail | built | Source filter and run list, summary cards (duration, tokens, steps, errors), a timeline of model and tool calls, and the selected step's input and output |
+| Prompts | built (save, edit, delete) | Save, rename, edit and delete prompts. Planned: pick models and Run, live side-by-side lanes, batch history |
 | Compare | planned | Placeholder in the UI. Planned: two runs of the same task side by side |
 | Evals | planned | Placeholder in the UI. Planned: pass/fail for each eval case against each model |
 

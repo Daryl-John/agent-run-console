@@ -26,6 +26,38 @@ export interface Run {
   steps?: Step[];
 }
 
+export interface Prompt {
+  id: string;
+  name: string;
+  task: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type PromptInput = { name: string; task: string };
+
+/** An HTTP failure. `message` is the API's {"error"} text when the body is JSON, else the raw body. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function apiError(res: Response): Promise<ApiError> {
+  const text = await res.text();
+  let message = text;
+  try {
+    const body = JSON.parse(text) as { error?: unknown };
+    if (typeof body.error === "string") message = body.error;
+  } catch {
+    // Not JSON: keep the raw text.
+  }
+  return new ApiError(res.status, message);
+}
+
 async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, { signal });
   if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
@@ -34,6 +66,32 @@ async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export const listRuns = (source?: Source, signal?: AbortSignal) =>
   getJSON<Run[]>(`/api/runs${source ? `?source=${source}` : ""}`, signal);
+
+async function sendJSON<T>(method: "POST" | "PUT", path: string, input: PromptInput): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await apiError(res);
+  return res.json() as Promise<T>;
+}
+
+export const listPrompts = async (signal?: AbortSignal) => {
+  const res = await fetch("/api/prompts", { signal });
+  if (!res.ok) throw await apiError(res);
+  return res.json() as Promise<Prompt[]>;
+};
+
+export const createPrompt = (input: PromptInput) => sendJSON<Prompt>("POST", "/api/prompts", input);
+
+export const updatePrompt = (id: string, input: PromptInput) =>
+  sendJSON<Prompt>("PUT", `/api/prompts/${id}`, input);
+
+export async function deletePrompt(id: string): Promise<void> {
+  const res = await fetch(`/api/prompts/${id}`, { method: "DELETE" });
+  if (!res.ok) throw await apiError(res);
+}
 
 export const getRun = (id: string, signal?: AbortSignal) => getJSON<Run>(`/api/runs/${id}`, signal);
 

@@ -12,6 +12,7 @@ runner/         Python demo runner and tools (standard library only)
 integrations/   Claude Code PostToolUse hook (standard library only)
 db/migrations/  Postgres schema (applied by the API at start when DATABASE_URL is set)
 infra/          Terraform scaffold (no resources yet)
+PRODUCT.md      Product brief: what the console is, who it is for, built vs planned
 docs/           Architecture, data model, screens
 factory/        Factory config; checks.sh is the gate
 ```
