@@ -23,7 +23,7 @@ When an agent does something odd, you want to see exactly what it did, step by s
 | Python runner (`mock`, `ollama`, `anthropic` and `openrouter` providers) | built | Demo tools with fake data. `mock` and `ollama` run a script and finish each run as passed or failed: step errors, the turn cap and optional `--expect-contains` / `--expect-file` checks decide. `anthropic` and `openrouter` run a model-driven tool loop |
 | Claude Code hooks (`SessionStart`, `UserPromptSubmit`, `PostToolUse`, `SessionEnd`) | built | Session start opens the run and session end finishes it as `done`; each tool call sends tool name, repo and branch; inputs and outputs, and user prompts (as `user_prompt` steps), only with `CONSOLE_LOG_IO=1`, redacted (best-effort) and truncated, see the [hook README](integrations/claude-code/README.md#inputs-and-outputs-console_log_io1) |
 | Saved prompts API (`/api/prompts`) | built | Persisted in Postgres when `DATABASE_URL` is set, otherwise in memory and lost on restart |
-| Batch launch API (`POST /api/launch`) | built | API only: one prompt on several models, one run per model, loopback callers only with a localhost `Host` header (blocks DNS rebinding), no auth. Models are `mock`, `mock:<label>` and `ollama:<name>` for names in `CONSOLE_OLLAMA_MODELS` (comma-separated), and `openrouter:<model>` for ids in `CONSOLE_OPENROUTER_MODELS` (empty by default; needs `OPENROUTER_API_KEY`). The Prompts screen has no model picker or Run button yet (planned) |
+| Batch launch API (`POST /api/launch`) | built | API only: one prompt on several models, one run per model, loopback callers only with a localhost `Host` header (blocks DNS rebinding), and an `X-Launch-Token` header that must match `CONSOLE_LAUNCH_TOKEN` (the Vite dev proxy adds it; without the variable only mock and ollama launch). Models are `mock`, `mock:<label>` and `ollama:<name>` for names in `CONSOLE_OLLAMA_MODELS` (comma-separated), and `openrouter:<model>` for ids in `CONSOLE_OPENROUTER_MODELS` (empty by default; needs `OPENROUTER_API_KEY`). The Prompts screen has no model picker or Run button yet (planned) |
 | Compare screen | planned | Placeholder in the UI |
 | Evals screen | planned | Placeholder in the UI |
 | Replay / rerun with another model | planned | |
@@ -105,6 +105,8 @@ python3 runner/runner.py --provider mock --expect-contains "(mock)"
 The runner also takes `--expect-file PATH` (the file must exist when the run ends) and `--max-turns N` (cap on model calls, default 10). A run passes only if no step errored and every check holds; the reason is recorded as a last `eval_check` step. `get_customer` times out at random on purpose, so some demo runs fail.
 
 `ADDR` sets the API listen address (default `127.0.0.1:8080`, loopback only; `ADDR=:8080` listens on all interfaces, which exposes the unauthenticated API to the network). `CONSOLE_API` sets the API address for the runner and hook. The UI's proxy target is fixed at `127.0.0.1:8080`.
+
+`CONSOLE_LAUNCH_TOKEN` is the secret for `POST /api/launch`. Set it once and use it for both servers: `export CONSOLE_LAUNCH_TOKEN=$(openssl rand -hex 16)`, then `cd api && go run ./cmd/api` and `cd web && npm run dev` in shells that have it exported. The dev proxy adds it as the `X-Launch-Token` header on `/api/launch`; direct callers (curl) must send that header themselves. Without it the API generates a random token it never prints, so only mock and ollama launches work (without a header).
 
 ### Postgres
 

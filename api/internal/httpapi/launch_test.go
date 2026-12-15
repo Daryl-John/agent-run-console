@@ -203,10 +203,10 @@ func TestLaunchOpenRouterAllowlisted(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "argv")
 	t.Setenv("ARGV_HELPER_OUT", out)
 	t.Setenv("OPENROUTER_API_KEY", sentinel)
-	e := newLaunchEnv(t, helperScript(t))
+	e := newTokenEnv(t, helperScript(t))
 	e.launcher.OpenRouterModels = []string{"vendor/model:free"}
 	e.launcher.OpenRouterKeySet = true
-	if rec := launchLocal(t, e.h, map[string]any{"task": "t", "models": []string{"openrouter:vendor/model:free"}}); rec.Code != http.StatusCreated {
+	if rec := launchWithToken(t, e.h, testLaunchToken, map[string]any{"task": "t", "models": []string{"openrouter:vendor/model:free"}}); rec.Code != http.StatusCreated {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
 	waitFor(t, "argv file", 10*time.Second, func() bool { b, _ := os.ReadFile(out); return len(b) > 0 })
@@ -227,14 +227,17 @@ func TestLaunchOpenRouterRejected(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "argv")
 	t.Setenv("ARGV_HELPER_OUT", out)
 	t.Setenv("OPENROUTER_API_KEY", "sk-or-test-SENTINEL")
-	e := newLaunchEnv(t, helperScript(t))
+	e := newTokenEnv(t, helperScript(t))
 	e.launcher.OpenRouterModels = []string{"vendor/model"}
 	e.launcher.OpenRouterKeySet = true
-	if rec := launchLocal(t, e.h, map[string]any{"task": "t", "models": []string{"openrouter:other/model"}}); rec.Code != http.StatusBadRequest {
+	if rec := launchWithToken(t, e.h, testLaunchToken, map[string]any{"task": "t", "models": []string{"openrouter:other/model"}}); rec.Code != http.StatusBadRequest {
 		t.Errorf("unlisted: want 400, got %d", rec.Code)
 	}
+	if rec := launchLocal(t, e.h, map[string]any{"task": "t", "models": []string{"openrouter:vendor/model"}}); rec.Code != http.StatusForbidden {
+		t.Errorf("no token: want 403, got %d", rec.Code)
+	}
 	e.launcher.OpenRouterKeySet = false
-	if rec := launchLocal(t, e.h, map[string]any{"task": "t", "models": []string{"openrouter:vendor/model"}}); rec.Code != http.StatusBadRequest {
+	if rec := launchWithToken(t, e.h, testLaunchToken, map[string]any{"task": "t", "models": []string{"openrouter:vendor/model"}}); rec.Code != http.StatusBadRequest {
 		t.Errorf("key unset: want 400, got %d", rec.Code)
 	}
 	e.assertNothingCreated(t)
