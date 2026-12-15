@@ -36,7 +36,7 @@ type Model struct {
 	Name     string // the string the caller sent, stored as the run's model
 	Provider string // runner --provider
 	Arg      string // runner --model
-	Sandbox  string // codex --sandbox; only set for codex
+	Sandbox  string // claude-code and codex only: read-only or workspace-write
 }
 
 // NeedsToken reports whether launching m requires the launch token. Only mock
@@ -51,15 +51,23 @@ type Launcher struct {
 	Script       string   // runner script, default ../runner/runner.py
 	BaseURL      string   // passed to children as CONSOLE_API
 	OllamaModels []string // names allowed after "ollama:"
-	LaunchToken  string   // required X-Launch-Token value; never logged or returned
+	// OpenRouterModels are the ids allowed after "openrouter:". They are only
+	// accepted while OpenRouterKeySet is true. The key itself is never stored.
+	OpenRouterModels []string
+	OpenRouterKeySet bool
+	LaunchToken      string // required X-Launch-Token value; never logged or returned
 	// LaunchTokenConfigured is false when LaunchToken was generated, so
 	// only models that do not need a token may be launched without it.
 	LaunchTokenConfigured bool
 	MaxPerLaunch          int
 	MaxConcurrent         int
-	CodexEnabled          bool          // allow the codex model (CONSOLE_ENABLE_CODEX=1)
-	CodexBin              string        // codex executable, default codex
-	CodexTimeout          time.Duration // wall-clock limit for one codex run
+	// ClaudeCode enables the claude-code model. Off by default.
+	ClaudeCode    bool
+	Claude        string        // claude executable, default claude
+	ClaudeTimeout time.Duration // per claude-code run, default 10 minutes
+	CodexEnabled  bool          // allow the codex model (CONSOLE_ENABLE_CODEX=1)
+	CodexBin      string        // codex executable, default codex
+	CodexTimeout  time.Duration // wall-clock limit for one codex run
 
 	store runs.Store
 
@@ -71,8 +79,9 @@ type Launcher struct {
 }
 
 type child struct {
-	cmd  *exec.Cmd
-	done chan struct{}
+	cmd   *exec.Cmd
+	done  chan struct{}
+	group bool // signal the whole process group (claude-code)
 }
 
 // New returns a Launcher with the default paths and caps. It finishes runs in store.
@@ -80,6 +89,8 @@ func New(store runs.Store) *Launcher {
 	return &Launcher{
 		Python:        "python3",
 		Script:        "../runner/runner.py",
+		Claude:        "claude",
+		ClaudeTimeout: 10 * time.Minute,
 		MaxPerLaunch:  4,
 		MaxConcurrent: 8,
 		CodexBin:      "codex",
@@ -116,6 +127,9 @@ func (l *Launcher) ParseModels(models []string) ([]Model, error) {
 }
 
 func (l *Launcher) parseModel(s string) (Model, bool) {
+	if s == "claude-code" && l.ClaudeCode {
+		return Model{Name: s, Provider: "claude-code", Arg: s}, true
+	}
 	if s == "mock" {
 		return Model{Name: s, Provider: "mock", Arg: s}, true
 	}
@@ -129,6 +143,13 @@ func (l *Launcher) parseModel(s string) (Model, bool) {
 		for _, allowed := range l.OllamaModels {
 			if name == allowed {
 				return Model{Name: s, Provider: "ollama", Arg: name}, true
+			}
+		}
+	}
+	if name, ok := strings.CutPrefix(s, "openrouter:"); ok && l.OpenRouterKeySet {
+		for _, allowed := range l.OpenRouterModels {
+			if name == allowed {
+				return Model{Name: s, Provider: "openrouter", Arg: name}, true
 			}
 		}
 	}
@@ -157,7 +178,11 @@ func (l *Launcher) Release(n int) {
 // is released when the child exits or fails to start. A run still running at
 // that point is finished as failed.
 func (l *Launcher) Start(runID string, m Model, task string) {
-	if m.Provider == "codex" {
+	switch m.Provider {
+	case "claude-code":
+		l.startClaude(runID, task, m.Sandbox)
+		return
+	case "codex":
 		l.startCodex(runID, m, task)
 		return
 	}
@@ -253,8 +278,11 @@ func signalAll(cs []*child, sig syscall.Signal) {
 		select {
 		case <-c.done:
 		default:
-			// Negative pid: the child's whole process group (all children set Setpgid).
-			_ = syscall.Kill(-c.cmd.Process.Pid, sig)
+			if c.group {
+				_ = syscall.Kill(-c.cmd.Process.Pid, sig)
+			} else {
+				_ = c.cmd.Process.Signal(sig)
+			}
 		}
 	}
 }

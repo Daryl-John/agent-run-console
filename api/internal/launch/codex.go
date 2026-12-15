@@ -22,17 +22,6 @@ const (
 	codexWaitDelay = 2 * time.Second
 )
 
-// ParseSandbox validates the launch body's sandbox field. Empty means read-only.
-func ParseSandbox(s string) (string, error) {
-	switch s {
-	case "":
-		return "read-only", nil
-	case "read-only", "workspace-write":
-		return s, nil
-	}
-	return "", fmt.Errorf("%w: sandbox must be read-only or workspace-write", ErrInvalid)
-}
-
 // codexArgs is the whole codex argv. The task comes after "--" so it is never
 // read as a flag or subcommand. No approval or sandbox bypass flag is ever added.
 func codexArgs(bin, sandbox, dir, task string) []string {
@@ -72,7 +61,7 @@ func (l *Launcher) startCodex(runID string, m Model, task string) {
 		l.end(runID)
 		return
 	}
-	c := &child{cmd: cmd, done: make(chan struct{})}
+	c := &child{cmd: cmd, done: make(chan struct{}), group: true}
 	l.children[runID] = c
 	l.wg.Add(1)
 	l.mu.Unlock()

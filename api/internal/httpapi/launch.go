@@ -101,9 +101,7 @@ func (s *server) launchRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range models {
-		if models[i].Provider == "codex" {
-			models[i].Sandbox = sandbox
-		}
+		models[i].Sandbox = sandbox
 	}
 	if !tokenOK {
 		for _, m := range models {
