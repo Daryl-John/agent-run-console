@@ -106,22 +106,35 @@ type ModelInfo struct {
 	Name     string `json:"name"`
 	Provider string `json:"provider"`
 	Enabled  bool   `json:"enabled"`
+	Reason   string `json:"reason,omitempty"`
 }
 
 // Models lists every model a client can pick, in a fixed order. Enabled is true
-// exactly when ParseModels would accept Name. mock:<label> is not listed.
+// exactly when a launch of that single model would be accepted: ParseModels
+// accepts it and (!NeedsToken() or a launch token is configured). A model that
+// is otherwise enabled but token-gated gets a Reason when no token is
+// configured. mock:<label> is not listed.
 func (l *Launcher) Models() []ModelInfo {
-	out := []ModelInfo{{"mock", "mock", true}}
+	out := []ModelInfo{{Name: "mock", Provider: "mock", Enabled: true}}
 	for _, m := range l.OllamaModels {
-		out = append(out, ModelInfo{"ollama:" + m, "ollama", true})
+		out = append(out, ModelInfo{Name: "ollama:" + m, Provider: "ollama", Enabled: true})
 	}
 	for _, m := range l.OpenRouterModels {
-		out = append(out, ModelInfo{"openrouter:" + m, "openrouter", l.OpenRouterKeySet})
+		out = append(out, l.gate(ModelInfo{Name: "openrouter:" + m, Provider: "openrouter", Enabled: l.OpenRouterKeySet}))
 	}
 	return append(out,
-		ModelInfo{"claude-code", "claude-code", l.ClaudeCode},
-		ModelInfo{"codex", "codex", l.CodexEnabled},
+		l.gate(ModelInfo{Name: "claude-code", Provider: "claude-code", Enabled: l.ClaudeCode}),
+		l.gate(ModelInfo{Name: "codex", Provider: "codex", Enabled: l.CodexEnabled}),
 	)
+}
+
+// gate disables an otherwise enabled token-gated entry while no launch token is configured.
+func (l *Launcher) gate(e ModelInfo) ModelInfo {
+	if e.Enabled && (Model{Provider: e.Provider}).NeedsToken() && !l.LaunchTokenConfigured {
+		e.Enabled = false
+		e.Reason = "needs CONSOLE_LAUNCH_TOKEN"
+	}
+	return e
 }
 
 // ParseModels validates a launch's model list. It accepts mock, mock:<label>

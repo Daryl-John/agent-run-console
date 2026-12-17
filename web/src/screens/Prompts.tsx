@@ -340,7 +340,7 @@ export default function Prompts() {
                       <option value="">Choose a model</option>
                       {modelList.map((m) => (
                         <option key={m.name} value={m.name} disabled={!m.enabled}>
-                          {m.enabled ? m.name : `${m.name} (${DISABLED_REASON[m.provider] ?? "disabled"})`}
+                          {m.enabled ? m.name : `${m.name} (${m.reason ?? DISABLED_REASON[m.provider] ?? "disabled"})`}
                         </option>
                       ))}
                     </select>
