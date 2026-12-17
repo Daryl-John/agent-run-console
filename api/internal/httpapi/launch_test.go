@@ -202,6 +202,8 @@ func TestLaunchOpenRouterAllowlisted(t *testing.T) {
 	const sentinel = "sk-or-test-SENTINEL"
 	out := filepath.Join(t.TempDir(), "argv")
 	t.Setenv("ARGV_HELPER_OUT", out)
+	envOut := filepath.Join(t.TempDir(), "env.txt")
+	t.Setenv("ARGV_HELPER_ENV_OUT", envOut)
 	t.Setenv("OPENROUTER_API_KEY", sentinel)
 	e := newTokenEnv(t, helperScript(t))
 	e.launcher.OpenRouterModels = []string{"vendor/model:free"}
@@ -220,6 +222,30 @@ func TestLaunchOpenRouterAllowlisted(t *testing.T) {
 		if strings.Contains(a, sentinel) {
 			t.Fatalf("key in argv: %q", argv)
 		}
+	}
+	waitFor(t, "child env record", 10*time.Second, func() bool {
+		b, _ := os.ReadFile(envOut)
+		return strings.Count(string(b), "\n") >= 2
+	})
+	if b, _ := os.ReadFile(envOut); !strings.Contains(string(b), "has_openrouter_key=True\n") {
+		t.Fatalf("child env record = %q, want has_openrouter_key=True", b)
+	}
+}
+
+func TestLaunchMockDropsOpenRouterKey(t *testing.T) {
+	envOut := filepath.Join(t.TempDir(), "env.txt")
+	t.Setenv("ARGV_HELPER_ENV_OUT", envOut)
+	t.Setenv("OPENROUTER_API_KEY", "sk-or-test-SENTINEL")
+	e := newTokenEnv(t, helperScript(t))
+	if rec := launchWithToken(t, e.h, testLaunchToken, map[string]any{"task": "t", "models": []string{"mock"}}); rec.Code != http.StatusCreated {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	waitFor(t, "child env record", 10*time.Second, func() bool {
+		b, _ := os.ReadFile(envOut)
+		return strings.Count(string(b), "\n") >= 2
+	})
+	if b, _ := os.ReadFile(envOut); !strings.Contains(string(b), "has_openrouter_key=False\n") {
+		t.Fatalf("child env record = %q, want has_openrouter_key=False", b)
 	}
 }
 

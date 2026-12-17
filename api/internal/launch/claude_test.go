@@ -70,8 +70,8 @@ func TestParseModelClaudeCode(t *testing.T) {
 }
 
 func TestClaudeEnv(t *testing.T) {
-	got := claudeEnv([]string{"A=1", "CONSOLE_LAUNCH_TOKEN=x", "ANTHROPIC_API_KEY=y", "B=2"})
-	if !slices.Equal(got, []string{"A=1", "B=2"}) {
+	got := claudeEnv([]string{"PATH=/bin", "CONSOLE_LAUNCH_TOKEN=x", "ANTHROPIC_API_KEY=y", "OPENROUTER_API_KEY=r", "HOME=/h", "OPENROUTER_API_KEY_OLD=o", "MY_OPENROUTER_API_KEY=m"})
+	if !slices.Equal(got, []string{"PATH=/bin", "HOME=/h", "OPENROUTER_API_KEY_OLD=o", "MY_OPENROUTER_API_KEY=m"}) {
 		t.Fatalf("got %q", got)
 	}
 }

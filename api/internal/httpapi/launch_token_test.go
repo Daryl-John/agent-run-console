@@ -111,9 +111,9 @@ func TestLaunchChildEnvHasNoToken(t *testing.T) {
 	}
 	waitFor(t, "child env record", 10*time.Second, func() bool {
 		b, _ := os.ReadFile(out)
-		return strings.Contains(string(b), "\n")
+		return strings.HasSuffix(string(b), "\n") && strings.Count(string(b), "\n") >= 2
 	})
-	if b, _ := os.ReadFile(out); strings.TrimSpace(string(b)) != "has_token=False" {
+	if b, _ := os.ReadFile(out); !strings.Contains(string(b), "has_token=False\n") {
 		t.Fatalf("child env record = %q, want has_token=False", b)
 	}
 }

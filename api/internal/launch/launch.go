@@ -212,7 +212,7 @@ func (l *Launcher) Start(runID string, m Model, task string) {
 	}
 	cmd := exec.Command(l.Python, l.Script,
 		"--run-id="+runID, "--provider="+m.Provider, "--model="+m.Arg, "--task="+task)
-	cmd.Env = append(childEnv(os.Environ()), "CONSOLE_API="+l.BaseURL)
+	cmd.Env = append(runnerEnv(os.Environ(), m.Provider), "CONSOLE_API="+l.BaseURL)
 	// Stdout and stderr stay nil: the child writes to /dev/null.
 	// Own process group, so a Ctrl-C at the terminal reaches only the API,
 	// which then stops the children in Shutdown.
@@ -309,6 +309,26 @@ func signalAll(cs []*child, sig syscall.Signal) {
 			}
 		}
 	}
+}
+
+// runnerEnv is childEnv for a runner child. Only openrouter runs keep
+// OPENROUTER_API_KEY; the other providers never use it.
+func runnerEnv(env []string, provider string) []string {
+	if provider == "openrouter" {
+		return childEnv(env)
+	}
+	return withoutPrefix(childEnv(env), "OPENROUTER_API_KEY=")
+}
+
+// withoutPrefix returns env without entries that start with prefix.
+func withoutPrefix(env []string, prefix string) []string {
+	out := make([]string, 0, len(env))
+	for _, e := range env {
+		if !strings.HasPrefix(e, prefix) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // childEnv drops CONSOLE_LAUNCH_TOKEN so runners never see the launch token.
