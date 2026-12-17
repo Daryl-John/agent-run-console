@@ -83,6 +83,25 @@ func TestChildEnvDropsToken(t *testing.T) {
 	}
 }
 
+func TestRunnerEnv(t *testing.T) {
+	in := []string{"PATH=/bin", "CONSOLE_LAUNCH_TOKEN=t", "OPENROUTER_API_KEY=r", "HOME=/h", "OPENROUTER_API_KEY_OLD=o", "MY_OPENROUTER_API_KEY=m"}
+	cases := []struct {
+		provider string
+		want     []string
+	}{
+		{"mock", []string{"PATH=/bin", "HOME=/h", "OPENROUTER_API_KEY_OLD=o", "MY_OPENROUTER_API_KEY=m"}},
+		{"ollama", []string{"PATH=/bin", "HOME=/h", "OPENROUTER_API_KEY_OLD=o", "MY_OPENROUTER_API_KEY=m"}},
+		{"openrouter", []string{"PATH=/bin", "OPENROUTER_API_KEY=r", "HOME=/h", "OPENROUTER_API_KEY_OLD=o", "MY_OPENROUTER_API_KEY=m"}},
+	}
+	for _, c := range cases {
+		t.Run(c.provider, func(t *testing.T) {
+			if got := runnerEnv(in, c.provider); !slices.Equal(got, c.want) {
+				t.Errorf("runnerEnv(%q) = %v, want %v", c.provider, got, c.want)
+			}
+		})
+	}
+}
+
 func TestParseModelsCodex(t *testing.T) {
 	l := New(runs.NewMemStore())
 	if _, err := l.ParseModels([]string{"codex"}); !errors.Is(err, ErrInvalid) {

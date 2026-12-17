@@ -57,11 +57,12 @@ func claudeArgs(task, sandbox, settingsPath string) []string {
 }
 
 // claudeEnv is childEnv without ANTHROPIC_API_KEY, so the CLI uses the
-// machine's login.
+// machine's login, and without OPENROUTER_API_KEY, which it never uses.
 func claudeEnv(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, e := range childEnv(env) {
-		if !strings.HasPrefix(e, "ANTHROPIC_API_KEY=") {
+		if !strings.HasPrefix(e, "ANTHROPIC_API_KEY=") &&
+			!strings.HasPrefix(e, "OPENROUTER_API_KEY=") {
 			out = append(out, e)
 		}
 	}

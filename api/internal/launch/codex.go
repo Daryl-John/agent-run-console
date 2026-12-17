@@ -31,13 +31,14 @@ func codexArgs(bin, sandbox, dir, task string) []string {
 }
 
 // codexEnv is childEnv without the OpenAI API-key variables, so codex uses the
-// machine's ChatGPT login.
+// machine's ChatGPT login, and without OPENROUTER_API_KEY, which it never uses.
 func codexEnv(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, e := range childEnv(env) {
 		if !strings.HasPrefix(e, "OPENAI_API_KEY=") &&
 			!strings.HasPrefix(e, "CODEX_ACCESS_TOKEN=") &&
-			!strings.HasPrefix(e, "CODEX_API_KEY=") {
+			!strings.HasPrefix(e, "CODEX_API_KEY=") &&
+			!strings.HasPrefix(e, "OPENROUTER_API_KEY=") {
 			out = append(out, e)
 		}
 	}

@@ -12,5 +12,6 @@ env_out = os.environ.get("ARGV_HELPER_ENV_OUT")
 if env_out:
     with open(env_out, "a") as f:
         f.write("has_token=%s\n" % ("CONSOLE_LAUNCH_TOKEN" in os.environ))
+        f.write("has_openrouter_key=%s\n" % ("OPENROUTER_API_KEY" in os.environ))
 if os.environ.get("ARGV_HELPER_SLEEP"):
     time.sleep(60)

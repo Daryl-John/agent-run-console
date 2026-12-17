@@ -23,13 +23,13 @@ func TestCodexEnv(t *testing.T) {
 		{"safe only", []string{"PATH=/bin", "HOME=/h", "FOO=bar"}, []string{"PATH=/bin", "HOME=/h", "FOO=bar"}},
 		{
 			"strips secrets",
-			[]string{"PATH=/bin", "CONSOLE_LAUNCH_TOKEN=t", "OPENAI_API_KEY=sk", "HOME=/h", "CODEX_ACCESS_TOKEN=a", "CODEX_API_KEY=c", "FOO=bar"},
+			[]string{"PATH=/bin", "CONSOLE_LAUNCH_TOKEN=t", "OPENAI_API_KEY=sk", "HOME=/h", "CODEX_ACCESS_TOKEN=a", "CODEX_API_KEY=c", "OPENROUTER_API_KEY=r", "FOO=bar"},
 			[]string{"PATH=/bin", "HOME=/h", "FOO=bar"},
 		},
 		{
 			"keeps lookalikes",
-			[]string{"OPENAI_API_KEY_OLD=x", "OPENROUTER_API_KEY=r", "OPENAI_API_KEY=sk"},
-			[]string{"OPENAI_API_KEY_OLD=x", "OPENROUTER_API_KEY=r"},
+			[]string{"OPENAI_API_KEY_OLD=x", "OPENROUTER_API_KEY=r", "OPENAI_API_KEY=sk", "OPENROUTER_API_KEY_OLD=o", "MY_OPENROUTER_API_KEY=m"},
+			[]string{"OPENAI_API_KEY_OLD=x", "OPENROUTER_API_KEY_OLD=o", "MY_OPENROUTER_API_KEY=m"},
 		},
 	}
 	for _, c := range cases {
@@ -52,6 +52,7 @@ func TestCodexChildEnv(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("CODEX_ACCESS_TOKEN", "tok-test")
 	t.Setenv("CODEX_API_KEY", "ck-test")
+	t.Setenv("OPENROUTER_API_KEY", "or-test")
 	t.Setenv("HOME", "/tmp/fake-home")
 	path := os.Getenv("PATH")
 
@@ -82,7 +83,7 @@ func TestCodexChildEnv(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	for _, k := range []string{"CONSOLE_LAUNCH_TOKEN", "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_API_KEY"} {
+	for _, k := range []string{"CONSOLE_LAUNCH_TOKEN", "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_API_KEY", "OPENROUTER_API_KEY"} {
 		if seen[k] != false {
 			t.Errorf("%s was passed to the codex child", k)
 		}
