@@ -328,5 +328,23 @@ describe("RunDetail", () => {
       expect(screen.queryByText("Prompt")).toBeNull();
       expect(screen.queryByText(/\d prompts?$/)).toBeNull();
     });
+
+    const result = (seq: number, output: unknown) => makeStep(seq, { kind: "model", name: "result", output });
+
+    it("shows a Cost card for a numeric total_cost_usd", async () => {
+      await showSteps([result(1, { total_cost_usd: 0.1123 })]);
+      expect(screen.getByText("Cost")).not.toBeNull();
+      expect(screen.getByText("$0.1123")).not.toBeNull();
+    });
+
+    it("shows no Cost card for a null total_cost_usd", async () => {
+      await showSteps([result(1, { total_cost_usd: null })]);
+      expect(screen.queryByText("Cost")).toBeNull();
+    });
+
+    it("shows no Cost card without a result step", async () => {
+      await showSteps([prompt(1, "hi")]);
+      expect(screen.queryByText("Cost")).toBeNull();
+    });
   });
 });

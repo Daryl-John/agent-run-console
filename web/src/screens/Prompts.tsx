@@ -1,11 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, createPrompt, deletePrompt, launchPrompt, listPrompts, updatePrompt, type Prompt } from "../api";
+import {
+  ApiError,
+  createPrompt,
+  deletePrompt,
+  launchPrompt,
+  listModels,
+  listPrompts,
+  updatePrompt,
+  type ModelInfo,
+  type Prompt,
+  type Sandbox,
+} from "../api";
 
 /** A prompt id, or "new" for an unsaved prompt. */
 type Selection = string;
 
 /** The API accepts at most this many models per launch. */
 const MAX_MODELS = 4;
+
+/** Why a model is disabled, by provider. */
+const DISABLED_REASON: Record<string, string> = {
+  openrouter: "needs OPENROUTER_API_KEY",
+  "claude-code": "needs CONSOLE_CLAUDE_CODE=1",
+  codex: "needs CONSOLE_ENABLE_CODEX=1",
+};
 
 export default function Prompts() {
   const [prompts, setPrompts] = useState<Prompt[]>();
@@ -21,6 +39,9 @@ export default function Prompts() {
 
   const [models, setModels] = useState<string[]>(["mock"]);
   const [modelDraft, setModelDraft] = useState("");
+  const [modelList, setModelList] = useState<ModelInfo[]>();
+  const [modelsError, setModelsError] = useState<string>();
+  const [sandbox, setSandbox] = useState<Sandbox>("read-only");
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string>();
   const [launched, setLaunched] = useState<string>();
@@ -52,6 +73,16 @@ export default function Prompts() {
     void load(ctrl.signal);
     return () => ctrl.abort();
   }, [load]);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    listModels(ctrl.signal)
+      .then(setModelList)
+      .catch((e: Error) => {
+        if (!ctrl.signal.aborted) setModelsError(e.message);
+      });
+    return () => ctrl.abort();
+  }, []);
 
   const clearMessages = () => {
     setFormError(undefined);
@@ -133,7 +164,7 @@ export default function Prompts() {
 
   const addModel = () => {
     const m = modelDraft.trim();
-    if (!m) return;
+    if (!m || modelList?.some((x) => x.name === m && !x.enabled)) return;
     if (models.includes(m)) {
       setLaunchError(`${m} is already in the list.`);
     } else if (models.length >= MAX_MODELS) {
@@ -151,7 +182,7 @@ export default function Prompts() {
     setLaunched(undefined);
     setLaunching(true);
     try {
-      const res = await launchPrompt(selected, models);
+      const res = await launchPrompt(selected, models, needsSandbox ? sandbox : undefined);
       setLaunched(`Started ${res.run_ids.length} ${res.run_ids.length === 1 ? "run" : "runs"}. Open the Runs tab to follow ${res.run_ids.length === 1 ? "it" : "them"}.`);
     } catch (err) {
       setLaunchError(`Could not start: ${(err as Error).message}`);
@@ -160,6 +191,7 @@ export default function Prompts() {
     }
   };
 
+  const needsSandbox = models.includes("claude-code") || models.includes("codex");
   const current = prompts?.find((p) => p.id === selected);
 
   return (
@@ -273,24 +305,61 @@ export default function Prompts() {
               ))}
             </ul>
             <div className="actions">
-              <label className="field inline">
-                Add model
-                <input
-                  value={modelDraft}
-                  placeholder="mock:label or ollama:name"
-                  onChange={(e) => setModelDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addModel();
-                    }
-                  }}
-                />
-              </label>
-              <button type="button" className="btn" onClick={addModel}>
-                Add
-              </button>
+              {modelsError ? (
+                <>
+                  <p role="alert" className="error">
+                    Could not load models: {modelsError}
+                  </p>
+                  <label className="field inline">
+                    Add model
+                    <input
+                      value={modelDraft}
+                      placeholder="mock:label or ollama:name"
+                      onChange={(e) => setModelDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addModel();
+                        }
+                      }}
+                    />
+                  </label>
+                  <button type="button" className="btn" onClick={addModel}>
+                    Add
+                  </button>
+                </>
+              ) : !modelList ? (
+                <p className="muted">Loading models…</p>
+              ) : modelList.length === 0 ? (
+                <p className="muted">No models available.</p>
+              ) : (
+                <>
+                  <label className="field inline">
+                    Add model
+                    <select value={modelDraft} onChange={(e) => setModelDraft(e.target.value)}>
+                      <option value="">Choose a model</option>
+                      {modelList.map((m) => (
+                        <option key={m.name} value={m.name} disabled={!m.enabled}>
+                          {m.enabled ? m.name : `${m.name} (${DISABLED_REASON[m.provider] ?? "disabled"})`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="button" className="btn" onClick={addModel}>
+                    Add
+                  </button>
+                </>
+              )}
             </div>
+            {needsSandbox && (
+              <label className="field inline">
+                Sandbox
+                <select value={sandbox} onChange={(e) => setSandbox(e.target.value as Sandbox)}>
+                  <option value="read-only">read-only</option>
+                  <option value="workspace-write">workspace-write</option>
+                </select>
+              </label>
+            )}
             {name !== current.name || task !== current.task ? (
               <p className="muted">Save your changes to run them. Run uses the saved prompt.</p>
             ) : null}

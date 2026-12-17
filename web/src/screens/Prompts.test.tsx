@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Prompt } from "../api";
+import type { ModelInfo, Prompt } from "../api";
 import Prompts from "./Prompts";
 
 interface Call {
@@ -16,6 +16,15 @@ interface Reply {
 
 const calls: Call[] = [];
 let handler: (c: Call) => Promise<Reply>;
+let modelsHandler: () => Promise<Reply>;
+
+const allModels: ModelInfo[] = [
+  { name: "mock", provider: "mock", enabled: true },
+  { name: "ollama:llama3", provider: "ollama", enabled: true },
+  { name: "openrouter:x/y", provider: "openrouter", enabled: false },
+  { name: "claude-code", provider: "claude-code", enabled: true },
+  { name: "codex", provider: "codex", enabled: false },
+];
 
 const prompt = (id: string, name: string, task: string): Prompt => ({
   id,
@@ -28,7 +37,7 @@ const prompt = (id: string, name: string, task: string): Prompt => ({
 function fakeFetch(url: string, init?: RequestInit): Promise<unknown> {
   const call: Call = { method: init?.method ?? "GET", url, body: init?.body as string | undefined };
   calls.push(call);
-  return handler(call).then(({ status, body }) => {
+  return (url === "/api/models" ? modelsHandler() : handler(call)).then(({ status, body }) => {
     const text = body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body);
     return {
       ok: status >= 200 && status < 300,
@@ -41,6 +50,7 @@ function fakeFetch(url: string, init?: RequestInit): Promise<unknown> {
 
 beforeEach(() => {
   calls.length = 0;
+  modelsHandler = () => ok(allModels);
   vi.stubGlobal("fetch", fakeFetch);
 });
 
@@ -155,29 +165,155 @@ describe("Prompts", () => {
   });
 });
 
+const launchOk = () => Promise.resolve({ status: 201, body: { batch_id: "b", prompt_id: "p1", run_ids: ["r1"] } });
+
+/** Serves one saved prompt and the launch endpoint. */
+function serve() {
+  handler = (c) => (c.url === "/api/launch" ? launchOk() : ok([prompt("p1", "Triage", "Do it")]));
+}
+
+async function openRunPanel() {
+  render(<Prompts />);
+  fireEvent.click(await screen.findByRole("button", { name: "Triage" }));
+  return screen.findByLabelText("Add model");
+}
+
+const launchBody = () => JSON.parse(calls.find((c) => c.url === "/api/launch")?.body ?? "{}") as Record<string, unknown>;
+
+async function pick(name: string) {
+  const select = await screen.findByLabelText("Add model");
+  fireEvent.change(select, { target: { value: name } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+}
+
 describe("Prompts run", () => {
   it("launches the saved prompt on the chosen models", async () => {
-    handler = (c) => {
-      if (c.url === "/api/launch") return Promise.resolve({ status: 201, body: { batch_id: "b", prompt_id: "p1", run_ids: ["r1", "r2"] } });
-      return ok([prompt("p1", "Triage", "Do it")]);
-    };
+    serve();
+    await openRunPanel();
+    await pick("ollama:llama3");
+    fireEvent.click(screen.getByRole("button", { name: "Run on 2 models" }));
+    expect(await screen.findByText(/Started 1 run/)).not.toBeNull();
+    expect(launchBody()).toEqual({ prompt_id: "p1", models: ["mock", "ollama:llama3"] });
+  });
+
+  it("lists the models and disables the ones that need configuration", async () => {
+    serve();
+    const select = await openRunPanel();
+    const options = within(select).getAllByRole("option") as HTMLOptionElement[];
+    const byText = (t: string) => options.find((o) => o.textContent?.includes(t));
+    expect(byText("ollama:llama3")?.disabled).toBe(false);
+    expect(byText("openrouter:x/y")?.textContent).toContain("needs OPENROUTER_API_KEY");
+    expect(byText("openrouter:x/y")?.disabled).toBe(true);
+    expect(byText("codex")?.textContent).toContain("needs CONSOLE_ENABLE_CODEX=1");
+    expect(byText("codex")?.disabled).toBe(true);
+    expect(byText("claude-code")?.disabled).toBe(false);
+  });
+
+  it("does not add a disabled model", async () => {
+    serve();
+    await openRunPanel();
+    await pick("codex");
+    expect(screen.getByRole("button", { name: "Run on 1 model" })).not.toBeNull();
+  });
+
+  it("enforces the cap of 4 models", async () => {
+    serve();
+    modelsHandler = () =>
+      ok(["a", "b", "c", "d"].map((n) => ({ name: `ollama:${n}`, provider: "ollama", enabled: true })));
+    await openRunPanel();
+    await pick("ollama:a");
+    await pick("ollama:b");
+    await pick("ollama:c");
+    await pick("ollama:d");
+    expect(screen.getByRole("alert").textContent).toBe("At most 4 models per run.");
+    expect(screen.getByRole("button", { name: "Run on 4 models" })).not.toBeNull();
+  });
+
+  it("shows a loading state while the model list is pending", async () => {
+    serve();
+    modelsHandler = () => new Promise<Reply>(() => {});
     render(<Prompts />);
     fireEvent.click(await screen.findByRole("button", { name: "Triage" }));
-    fireEvent.change(screen.getByLabelText("Add model"), { target: { value: "mock:b" } });
+    expect(screen.getByText("Loading models…")).not.toBeNull();
+    expect(screen.queryByLabelText("Add model")).toBeNull();
+  });
+
+  it("shows an empty state for an empty model list", async () => {
+    serve();
+    modelsHandler = () => ok([]);
+    render(<Prompts />);
+    fireEvent.click(await screen.findByRole("button", { name: "Triage" }));
+    expect(await screen.findByText("No models available.")).not.toBeNull();
+    expect(screen.queryByLabelText("Add model")).toBeNull();
+  });
+
+  it("falls back to free text when the model list fails", async () => {
+    serve();
+    modelsHandler = () => Promise.resolve({ status: 500, body: { error: "boom" } });
+    render(<Prompts />);
+    fireEvent.click(await screen.findByRole("button", { name: "Triage" }));
+    expect(await screen.findByText(/Could not load models: boom/)).not.toBeNull();
+    const input = screen.getByLabelText("Add model");
+    expect(input.tagName).toBe("INPUT");
+    fireEvent.change(input, { target: { value: "mock:b" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     fireEvent.click(screen.getByRole("button", { name: "Run on 2 models" }));
-    expect(await screen.findByText(/Started 2 runs/)).not.toBeNull();
-    const launch = calls.find((c) => c.url === "/api/launch");
-    expect(JSON.parse(launch?.body ?? "{}")).toEqual({ prompt_id: "p1", models: ["mock", "mock:b"] });
+    expect(await screen.findByText(/Started 1 run/)).not.toBeNull();
+    expect(launchBody()).toEqual({ prompt_id: "p1", models: ["mock", "mock:b"] });
+  });
+
+  it("hides the Sandbox control for mock, ollama and openrouter", async () => {
+    serve();
+    modelsHandler = () => ok([...allModels.slice(0, 3)].map((m) => ({ ...m, enabled: true })));
+    await openRunPanel();
+    expect(screen.queryByLabelText("Sandbox")).toBeNull();
+    await pick("ollama:llama3");
+    await pick("openrouter:x/y");
+    expect(screen.queryByLabelText("Sandbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Run on 3 models" }));
+    expect(await screen.findByText(/Started 1 run/)).not.toBeNull();
+    expect(launchBody()).not.toHaveProperty("sandbox");
+  });
+
+  it("shows Sandbox for claude-code and sends the chosen value", async () => {
+    serve();
+    await openRunPanel();
+    await pick("claude-code");
+    const sandbox = screen.getByLabelText("Sandbox") as HTMLSelectElement;
+    expect(sandbox.value).toBe("read-only");
+    fireEvent.change(sandbox, { target: { value: "workspace-write" } });
+    fireEvent.click(screen.getByRole("button", { name: "Run on 2 models" }));
+    expect(await screen.findByText(/Started 1 run/)).not.toBeNull();
+    expect(launchBody()).toEqual({ prompt_id: "p1", models: ["mock", "claude-code"], sandbox: "workspace-write" });
+  });
+
+  it("shows Sandbox for codex and defaults to read-only", async () => {
+    serve();
+    modelsHandler = () => ok(allModels.map((m) => ({ ...m, enabled: true })));
+    await openRunPanel();
+    await pick("codex");
+    expect((screen.getByLabelText("Sandbox") as HTMLSelectElement).value).toBe("read-only");
+    fireEvent.click(screen.getByRole("button", { name: "Run on 2 models" }));
+    expect(await screen.findByText(/Started 1 run/)).not.toBeNull();
+    expect(launchBody().sandbox).toBe("read-only");
+  });
+
+  it("shows the Sandbox control in the free-text fallback", async () => {
+    serve();
+    modelsHandler = () => Promise.resolve({ status: 500, body: "down" });
+    render(<Prompts />);
+    fireEvent.click(await screen.findByRole("button", { name: "Triage" }));
+    fireEvent.change(await screen.findByLabelText("Add model"), { target: { value: "codex" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByLabelText("Sandbox")).not.toBeNull();
   });
 
   it("shows the API error when the launch is refused", async () => {
     handler = (c) => {
-      if (c.url === "/api/launch") return Promise.resolve({ status: 400, body: { error: 'model "x" is not allowed' } });
+      if (c.url === "/api/launch") return Promise.resolve({ status: 400, body: { error: 'sandbox "x" is not allowed' } });
       return ok([prompt("p1", "Triage", "Do it")]);
     };
-    render(<Prompts />);
-    fireEvent.click(await screen.findByRole("button", { name: "Triage" }));
+    await openRunPanel();
     fireEvent.click(screen.getByRole("button", { name: "Run on 1 model" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("is not allowed"));
   });

@@ -100,6 +100,30 @@ func New(store runs.Store) *Launcher {
 	}
 }
 
+// ModelInfo describes one listable model. It carries only what the UI may
+// show: no keys, tokens, paths or env values.
+type ModelInfo struct {
+	Name     string `json:"name"`
+	Provider string `json:"provider"`
+	Enabled  bool   `json:"enabled"`
+}
+
+// Models lists every model a client can pick, in a fixed order. Enabled is true
+// exactly when ParseModels would accept Name. mock:<label> is not listed.
+func (l *Launcher) Models() []ModelInfo {
+	out := []ModelInfo{{"mock", "mock", true}}
+	for _, m := range l.OllamaModels {
+		out = append(out, ModelInfo{"ollama:" + m, "ollama", true})
+	}
+	for _, m := range l.OpenRouterModels {
+		out = append(out, ModelInfo{"openrouter:" + m, "openrouter", l.OpenRouterKeySet})
+	}
+	return append(out,
+		ModelInfo{"claude-code", "claude-code", l.ClaudeCode},
+		ModelInfo{"codex", "codex", l.CodexEnabled},
+	)
+}
+
 // ParseModels validates a launch's model list. It accepts mock, mock:<label>
 // and ollama:<name> for the configured names, plus codex when enabled; it rejects an empty list,
 // duplicates and a list over MaxPerLaunch.

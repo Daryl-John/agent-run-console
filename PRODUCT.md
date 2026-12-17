@@ -11,7 +11,7 @@ Developers who run AI agents and need to see exactly what an agent did when it b
 - **Record:** runs arrive from the built-in Python runner and from Claude Code session hooks. Codex runs are planned.
 - **Replay:** step through a finished or live run on the timeline. Re-running a task on another model is planned.
 - **Compare runs:** side-by-side comparison is planned (the Compare screen is a placeholder).
-- **Save and benchmark prompts:** saving, renaming, editing and deleting prompts is built. Running a prompt on several models, live lanes and batch history are planned.
+- **Save and benchmark prompts:** saving, renaming, editing and deleting prompts is built. Running a prompt on several models is built (one run per model). Live lanes and batch history are planned.
 
 ## Tone and design principles
 

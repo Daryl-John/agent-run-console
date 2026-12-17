@@ -32,6 +32,7 @@ func New(store runs.Store, ps prompts.PromptStore, l *launch.Launcher) http.Hand
 	mux.HandleFunc("DELETE /api/prompts/{id}", s.deletePrompt)
 	mux.HandleFunc("GET /api/prompts/{id}/batches", s.listBatches)
 	mux.HandleFunc("POST /api/launch", s.launchRun)
+	mux.HandleFunc("GET /api/models", s.listModels)
 	return mux
 }
 
@@ -186,4 +187,10 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// listModels returns the launchable models. It needs no token and holds only
+// names, providers and an enabled flag.
+func (s *server) listModels(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.launcher.Models())
 }
