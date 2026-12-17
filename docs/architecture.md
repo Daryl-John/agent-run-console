@@ -24,7 +24,7 @@ The API persists prompts, batches, runs and steps to Postgres when `DATABASE_URL
 
 ## Model list endpoint
 
-`GET /api/models` returns a top-level JSON array of `{name, provider, enabled}`: `mock`, each `ollama:<name>` and `openrouter:<id>` from the config, `claude-code` and `codex`. `enabled` is true exactly when a launch would accept the name (openrouter needs `OPENROUTER_API_KEY`, `claude-code` needs `CONSOLE_CLAUDE_CODE=1`, `codex` needs `CONSOLE_ENABLE_CODEX=1`). It needs no launch token, has no loopback or `Host` check, and never returns keys, tokens, binary paths or env values. `enabled` ignores the launch token, so a model can show as enabled and still be refused with 403. `mock:<label>` is not listed.
+`GET /api/models` returns a top-level JSON array of `{name, provider, enabled, reason?}`: `mock`, each `ollama:<name>` and `openrouter:<id>` from the config, `claude-code` and `codex`. `enabled` is true exactly when a launch would accept the name (openrouter needs `OPENROUTER_API_KEY`, `claude-code` needs `CONSOLE_CLAUDE_CODE=1`, `codex` needs `CONSOLE_ENABLE_CODEX=1`). It needs no launch token, has no loopback or `Host` check, and never returns keys, tokens, binary paths or env values. Token-gated models (`NeedsToken()`: everything except mock and ollama) are listed as disabled with `reason` "needs CONSOLE_LAUNCH_TOKEN" while no launch token is configured, so `enabled` matches what a launch would accept. `mock:<label>` is not listed.
 
 ## Launch endpoint security
 

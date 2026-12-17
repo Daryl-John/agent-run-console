@@ -94,6 +94,7 @@ export interface ModelInfo {
   name: string;
   provider: string;
   enabled: boolean;
+  reason?: string;
 }
 
 /** The models a launch accepts. Disabled ones need server configuration. */

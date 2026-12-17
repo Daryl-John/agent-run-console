@@ -216,6 +216,24 @@ describe("Prompts run", () => {
     expect(screen.getByRole("button", { name: "Run on 1 model" })).not.toBeNull();
   });
 
+  it("shows the server's reason for a model that needs the launch token", async () => {
+    serve();
+    modelsHandler = () =>
+      ok(
+        allModels.map((m) =>
+          m.name === "claude-code" ? { ...m, enabled: false, reason: "needs CONSOLE_LAUNCH_TOKEN" } : m,
+        ),
+      );
+    const select = await openRunPanel();
+    const option = (within(select).getAllByRole("option") as HTMLOptionElement[]).find((o) =>
+      o.textContent?.includes("claude-code"),
+    );
+    expect(option?.textContent).toContain("needs CONSOLE_LAUNCH_TOKEN");
+    expect(option?.disabled).toBe(true);
+    await pick("claude-code");
+    expect(screen.getByRole("button", { name: "Run on 1 model" })).not.toBeNull();
+  });
+
   it("enforces the cap of 4 models", async () => {
     serve();
     modelsHandler = () =>
